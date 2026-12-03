@@ -10,6 +10,9 @@ from app_pkg.config import _normalize_db_url
         ("postgresql://u:p@h/db", "postgresql+psycopg://u:p@h/db"),
         ("postgresql+psycopg2://u:p@h/db", "postgresql+psycopg://u:p@h/db"),
         ("postgresql+psycopg://u:p@h/db", "postgresql+psycopg://u:p@h/db"),
+        ('  "postgresql://u:p@h/db?sslmode=require"  ', "postgresql+psycopg://u:p@h/db?sslmode=require"),
+        ("DATABASE_URL=postgresql://u:p@h/db", "postgresql+psycopg://u:p@h/db"),
+        ("psql 'postgresql://u:p@h/db'", "postgresql+psycopg://u:p@h/db"),
         ("sqlite:///app.db", "sqlite:///app.db"),
     ],
 )

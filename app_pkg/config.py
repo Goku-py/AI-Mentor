@@ -8,6 +8,7 @@ Usage in create_app():
 """
 
 import os
+import re
 import secrets
 from datetime import timedelta
 from typing import ClassVar
@@ -24,8 +25,12 @@ def _is_prod() -> bool:
 
 
 def _normalize_db_url(raw_url: str) -> str:
-    """Force the bundled psycopg v3 driver for every PostgreSQL URL form."""
+    """Extract and force the bundled psycopg v3 driver for PostgreSQL URLs."""
     url = raw_url.strip()
+    # Accept a pasted shell assignment or `psql '...'` command as well as a
+    # bare URL; Render users commonly copy more than the value.
+    match = re.search(r"postgres(?:ql)?(?:\+psycopg2)?://\S+", url)
+    url = match.group(0).rstrip("'\"`") if match else url.strip("'\"`")
     for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
         if url.startswith(prefix):
             return "postgresql+psycopg://" + url.split("://", 1)[1]
@@ -71,11 +76,12 @@ class BaseConfig:
     # Database
     # Neon exposes a pooled DATABASE_URL and a direct DATABASE_URL_UNPOOLED.
     # This app owns its SQLAlchemy pool, so prefer the direct host.
+    _unpooled_db_url: str = (os.environ.get("DATABASE_URL_UNPOOLED") or "").strip()
     _raw_db_url: str = (
-        os.environ.get("DATABASE_URL_UNPOOLED")
-        or os.environ.get("DATABASE_URL")
-        or "sqlite:///app.db"
-    ).strip()
+        _unpooled_db_url
+        if "://" in _unpooled_db_url
+        else (os.environ.get("DATABASE_URL") or "sqlite:///app.db").strip()
+    )
     # requirements.lock ships psycopg v3, not psycopg2. Force the driver so
     # SQLAlchemy 2.0 does not select its psycopg2 dialect by default.
     SQLALCHEMY_DATABASE_URI: str = _normalize_db_url(_raw_db_url)
