@@ -104,7 +104,20 @@ source venv/bin/activate
 echo ""
 echo -e "\033[33m[4/6] Installing Python dependencies...\033[0m"
 
-if [ -f 'requirements.txt' ]; then
+if [ -f 'requirements.lock' ]; then
+    echo -e "  \033[90mInstalling from requirements.lock...\033[0m"
+    pip install -r requirements.lock
+    if [ $? -eq 0 ]; then
+        echo -e "  \033[32m✓\033[0m Python dependencies installed"
+    else
+        echo -e "  \033[31m✗\033[0m Failed to install Python dependencies"
+        exit 1
+    fi
+    if [ -f 'requirements-dev.txt' ]; then
+        echo -e "  \033[90mInstalling development/test tooling...\033[0m"
+        pip install -r requirements-dev.txt || exit 1
+    fi
+elif [ -f 'requirements.txt' ]; then
     echo -e "  \033[90mInstalling from requirements.txt...\033[0m"
     pip install -r requirements.txt
     if [ $? -eq 0 ]; then
@@ -179,10 +192,13 @@ Next steps:
      Get key from: https://makersuite.google.com/app/apikey
 
   2. Start the Flask backend (in this terminal):
+     .venv/bin/python -m flask db upgrade
      python app.py
 
   3. Start the Vite frontend (in a new terminal):
      npm run dev
+
+  Or start both with: npm run dev:full
 
   4. Open browser to: http://localhost:5173/
 

@@ -8,11 +8,11 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:full": "concurrently -k -n frontend,backend -c cyan,green \"npm run client\" \"set FLASK_ENV=development&& .venv\\Scripts\\python.exe app.py\"",
+    "dev:full": "concurrently -k -n frontend,backend -c cyan,green \"npm run client\" \"set FLASK_ENV=development&& .venv\\Scripts\\python.exe -m flask db upgrade && .venv\\Scripts\\python.exe app.py\"",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "set FLASK_ENV=development&& .venv\\Scripts\\python.exe app.py",
-    "server": "set FLASK_ENV=development&& .venv\\Scripts\\python.exe app.py",
+    "start": "set FLASK_ENV=development&& .venv\\Scripts\\python.exe -m flask db upgrade && .venv\\Scripts\\python.exe app.py",
+    "server": "set FLASK_ENV=development&& .venv\\Scripts\\python.exe -m flask db upgrade && .venv\\Scripts\\python.exe app.py",
     "client": "vite",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
@@ -20,8 +20,6 @@
     "lint:py": "ruff check .",
     "lint:py:fix": "ruff check . --fix",
     "test:e2e": "playwright test",
-    "test:testsprite:backend": "powershell -ExecutionPolicy Bypass -File scripts/verify-backend-api.ps1",
-    "test:testsprite:setup": "powershell -ExecutionPolicy Bypass -File scripts/setup-testsprite-env.ps1",
     "prepare": "husky"
   },
   "dependencies": {

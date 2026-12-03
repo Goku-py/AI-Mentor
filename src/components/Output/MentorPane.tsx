@@ -16,8 +16,12 @@ const renderMarkdown = (text: string | null | undefined) => {
   return parts.map((part, i) => {
     if (part === "\n\n") return <br key={i} />;
     if (part.startsWith("```") && part.endsWith("```")) {
-      const lines = part.slice(3, -3).split("\n");
-      const code = lines.slice(1).join("\n") || lines[0];
+      const body = part.slice(3, -3);
+      const lines = body.split("\n");
+      const first = (lines[0] ?? "").trim();
+      // Only drop the first line when it is a fence language tag; an untagged
+      // fence starts with real code and must keep it.
+      const code = first && /^[\w+#.-]+$/.test(first) ? lines.slice(1).join("\n") : body;
       return <pre key={i}><code>{code}</code></pre>;
     }
     if (part.startsWith("`") && part.endsWith("`")) {
@@ -71,7 +75,7 @@ export default function MentorPane({
           <div className="placeholder-text">
             I will help explain any errors and how to fix them!
             <br /><br />
-            (Note: Ensure your GEMINI_API_KEY is set in the server&apos;s .env file to enable AI Mentorship)
+            Check the compiler output below for the exact line and message.
           </div>
         ) : (
           <div className="placeholder-text">

@@ -9,6 +9,7 @@ Usage:
     flask db-seed          Create the first admin user (idempotent)
     flask db-stats         Show row counts for every table
     flask db-check         Verify DB connectivity and migration state
+    flask runner-check     Execute one snippet per language in the configured sandbox
 """
 
 from __future__ import annotations
@@ -82,27 +83,87 @@ def register_cli(app: Flask) -> None:  # noqa: C901, PLR0915
         try:
             with db.engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
-            click.echo("[db-check] ✓ Database connection OK")
+            click.echo("[db-check] [ok] Database connection OK")
             click.echo(f"[db-check]   URL: {str(db.engine.url)!r}")
         except Exception as exc:
-            click.echo(f"[db-check] ✗ Database connection FAILED: {exc}", err=True)
+            click.echo(f"[db-check] [fail] Database connection FAILED: {exc}", err=True)
             raise SystemExit(1) from exc
 
         # 2. Tables
         inspector = inspect(db.engine)
         tables = inspector.get_table_names()
         if tables:
-            click.echo(f"[db-check] ✓ Tables present: {', '.join(sorted(tables))}")
+            click.echo(f"[db-check] [ok] Tables present: {', '.join(sorted(tables))}")
         else:
-            click.echo("[db-check] ✗ No tables found — run: flask db upgrade", err=True)
+            click.echo("[db-check] [fail] No tables found — run: flask db upgrade", err=True)
 
         # 3. Migration state (alembic_version table)
         try:
             with db.engine.connect() as conn:
                 row = conn.execute(text("SELECT version_num FROM alembic_version")).fetchone()
                 if row:
-                    click.echo(f"[db-check] ✓ Migration version: {row[0]}")
+                    click.echo(f"[db-check] [ok] Migration version: {row[0]}")
                 else:
-                    click.echo("[db-check] ✗ alembic_version is empty — run: flask db upgrade")
+                    click.echo("[db-check] [fail] alembic_version is empty — run: flask db upgrade")
         except Exception:  # noqa: BLE001
-            click.echo("[db-check] ✗ alembic_version table missing — run: flask db upgrade")
+            click.echo("[db-check] [fail] alembic_version table missing — run: flask db upgrade")
+
+    @app.cli.command("runner-check")
+    def runner_check() -> None:
+        """Execute one snippet per language through the configured sandbox.
+
+        Run this on the API host after setting EXECUTION_RUNNER_URL/SECRET (or
+        on any host with a local Docker daemon) before declaring a deployment
+        healthy. Exits non-zero on the first failure.
+        """
+        import asyncio  # noqa: PLC0415
+
+        from analyzer import (  # noqa: PLC0415
+            analyze_code,
+            execution_is_remote,
+            sandbox_runtime_status,
+        )
+
+        mode = "remote runner" if execution_is_remote() else "local Docker / host fallback"
+        status = sandbox_runtime_status()
+        click.echo(f"[runner-check] mode: {mode}; status: {status}")
+        if not status.get("ok"):
+            click.echo("[runner-check] [fail] sandbox is not ready", err=True)
+            raise SystemExit(1)
+
+        cases = [
+            ("python", 'print("PY_OK")', "PY_OK"),
+            (
+                "java",
+                (
+                    "public class Main { public static void main(String[] a) {"
+                    ' System.out.println("JAVA_OK"); } }'
+                ),
+                "JAVA_OK",
+            ),
+            ("c", '#include <stdio.h>\nint main(void) { printf("C_OK"); return 0; }', "C_OK"),
+            (
+                "cpp",
+                '#include <iostream>\nint main() { std::cout << "CPP_OK"; return 0; }',
+                "CPP_OK",
+            ),
+        ]
+        failures = 0
+        for language, code, marker in cases:
+            result = asyncio.run(analyze_code(code, language))
+            execution = result.get("execution") or {}
+            ok = (
+                execution.get("returncode") == 0
+                and marker in execution.get("stdout", "")
+                and execution.get("error") in (None, {})
+            )
+            symbol = "[ok]" if ok else "[fail]"
+            stdout = execution.get("stdout", "").strip()
+            click.echo(f"[runner-check] {symbol} {language}: {stdout!r}")
+            if not ok:
+                failures += 1
+                click.echo(f"[runner-check]   stderr: {execution.get('stderr', '')!r}", err=True)
+
+        if failures:
+            raise SystemExit(1)
+        click.echo("[runner-check] all languages executed successfully")

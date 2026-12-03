@@ -11,9 +11,12 @@ Covers all 5 endpoints:
 The 'client' fixture is provided by tests/conftest.py (DB in-memory, CSRF off).
 """
 
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-import requests
+from flask_jwt_extended import decode_token
+from werkzeug.security import check_password_hash
+
+from app_pkg.extensions import jwt_blacklist_check
 
 VALID_EMAIL = "auth_test@example.local"
 VALID_PASS = "ValidPass1!"
@@ -142,6 +145,30 @@ class TestLogin:
         )
         assert r.status_code == 401
 
+    def test_login_unknown_email_still_runs_a_hash_comparison(self, client):
+        """Unknown emails must cost the same as wrong passwords (no enumeration)."""
+        with patch(
+            "app_pkg.blueprints.auth.routes.check_password_hash",
+            wraps=check_password_hash,
+        ) as spy:
+            r = client.post(
+                "/api/v1/auth/login",
+                json={"email": "nobody@example.local", "password": VALID_PASS},
+            )
+        assert r.status_code == 401
+        assert spy.call_count == 1
+
+        # Same generic body as the wrong-password case.
+        known = client.post(
+            "/api/v1/auth/register", json={"email": VALID_EMAIL, "password": VALID_PASS}
+        )
+        assert known.status_code == 201
+        wrong = client.post(
+            "/api/v1/auth/login", json={"email": VALID_EMAIL, "password": "wrongpass99!"}
+        )
+        assert wrong.status_code == 401
+        assert wrong.get_json() == r.get_json()
+
     def test_login_missing_fields_returns_400(self, client):
         """Empty body returns 400 (not 500)."""
         r = client.post("/api/v1/auth/login", json={})
@@ -195,10 +222,11 @@ class TestLogout:
         assert r.status_code == 200
         assert r.get_json()["ok"] is True
 
-    def test_logout_without_token_returns_401(self, client):
-        """Logout without any token returns 401."""
+    def test_logout_without_token_is_idempotent(self, client):
+        """Logout without any token still clears cookies and returns 200."""
         r = client.post("/api/v1/auth/logout")
-        assert r.status_code == 401
+        assert r.status_code == 200
+        assert r.get_json()["ok"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -241,84 +269,84 @@ class TestAccountLockout:
         )
         assert r.status_code == 200
 
-
 # ---------------------------------------------------------------------------
-# GitHub OAuth
+# Refresh rotation (cookie-backed)
 # ---------------------------------------------------------------------------
-class TestGithubOAuth:
-    """GET /api/v1/auth/github/login and /api/v1/auth/github/callback"""
+def _set_cookie_value(response, name: str) -> str | None:
+    """Extract one cookie value from a response's Set-Cookie headers."""
+    for header in response.headers.getlist("Set-Cookie"):
+        if header.startswith(f"{name}="):
+            return header.split("=", 1)[1].split(";", 1)[0]
+    return None
 
-    def test_github_login_includes_state_and_redirect_uri(self, client, monkeypatch):
-        monkeypatch.setenv("GITHUB_CLIENT_ID", "client-123")
 
-        r = client.get("/api/v1/auth/github/login")
-        assert r.status_code == 302
-        location = r.headers.get("Location", "")
-        assert "github.com/login/oauth/authorize" in location
-        assert "state=" in location
-        assert "redirect_uri=" in location
+def _register_and_login(client, email=VALID_EMAIL, password=VALID_PASS):
+    client.post("/api/v1/auth/register", json={"email": email, "password": password})
+    r = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200
+    return (
+        r.get_json()["access_token"],
+        _set_cookie_value(r, "refresh_token_cookie"),
+        _set_cookie_value(r, "csrf_refresh_token"),
+    )
 
-        with client.session_transaction() as sess:
-            assert sess.get("github_oauth_state")
 
-    def test_github_callback_rejects_invalid_state(self, client, monkeypatch):
-        monkeypatch.setenv("GITHUB_CLIENT_ID", "client-123")
-        monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret-123")
+class TestRefresh:
+    """POST /api/v1/auth/refresh reads the refresh cookie, not a header."""
 
-        with client.session_transaction() as sess:
-            sess["github_oauth_state"] = "expected-state"
+    def test_refresh_rotates_access_and_refresh_tokens(self, client):
+        _access, refresh_cookie, csrf_cookie = _register_and_login(client)
+        assert refresh_cookie
+        assert csrf_cookie
 
-        r = client.get("/api/v1/auth/github/callback?code=abc&state=wrong-state")
-        assert r.status_code == 400
+        r = client.post("/api/v1/auth/refresh", headers={"X-CSRF-TOKEN": csrf_cookie})
+        assert r.status_code == 200
         data = r.get_json()
-        assert data["ok"] is False
-        assert "state" in data["error"].lower()
+        assert data["ok"] is True
+        assert data["access_token"]
+        assert _set_cookie_value(r, "refresh_token_cookie") != refresh_cookie
 
-    def test_github_callback_service_failure_returns_503(self, client, monkeypatch):
-        monkeypatch.setenv("GITHUB_CLIENT_ID", "client-123")
-        monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret-123")
+    def test_refresh_requires_csrf_header(self, client):
+        _register_and_login(client)
+        r = client.post("/api/v1/auth/refresh")
+        assert r.status_code == 401
+        assert "csrf" in r.get_json()["error"].lower()
 
-        with client.session_transaction() as sess:
-            sess["github_oauth_state"] = "expected-state"
+    def test_refresh_rejects_wrong_csrf_header(self, client):
+        _register_and_login(client)
+        r = client.post("/api/v1/auth/refresh", headers={"X-CSRF-TOKEN": "wrong"})
+        assert r.status_code == 401
 
-        with patch(
-            "app_pkg.blueprints.auth.routes.requests.post",
-            side_effect=requests.RequestException("network down"),
-        ):
-            r = client.get("/api/v1/auth/github/callback?code=abc&state=expected-state")
-            assert r.status_code == 503
+    def test_refresh_without_cookie_returns_401(self, client):
+        r = client.post("/api/v1/auth/refresh", headers={"X-CSRF-TOKEN": "anything"})
+        assert r.status_code == 401
 
-    def test_github_callback_sets_refresh_cookie_and_no_token_query(self, client, monkeypatch):
-        monkeypatch.setenv("GITHUB_CLIENT_ID", "client-123")
-        monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret-123")
-        monkeypatch.setenv("ALLOWED_ORIGINS", "http://localhost:5173")
+    def test_old_refresh_token_is_blacklisted_after_rotation(self, client):
+        _access, refresh_cookie, csrf_cookie = _register_and_login(client)
+        r = client.post("/api/v1/auth/refresh", headers={"X-CSRF-TOKEN": csrf_cookie})
+        assert r.status_code == 200
 
-        with client.session_transaction() as sess:
-            sess["github_oauth_state"] = "expected-state"
+        with client.application.app_context():
+            old_jti = decode_token(refresh_cookie)["jti"]
+            assert jwt_blacklist_check(old_jti) is True
 
-        token_resp = Mock()
-        token_resp.ok = True
-        token_resp.json.return_value = {"access_token": "gh-access"}
+    def test_logout_revokes_refresh_cookie(self, client):
+        access, refresh_cookie, csrf_cookie = _register_and_login(client)
 
-        user_resp = Mock()
-        user_resp.ok = True
-        user_resp.json.return_value = {"id": 98765, "email": "oauth@example.local"}
+        r = client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {access}"})
+        assert r.status_code == 200
+        assert _set_cookie_value(r, "refresh_token_cookie") in (None, "")
 
-        emails_resp = Mock()
-        emails_resp.ok = True
-        emails_resp.json.return_value = [{"email": "oauth@example.local", "primary": True}]
+        with client.application.app_context():
+            old_jti = decode_token(refresh_cookie)["jti"]
+            assert jwt_blacklist_check(old_jti) is True
 
-        with (
-            patch("app_pkg.blueprints.auth.routes.requests.post", return_value=token_resp),
-            patch(
-                "app_pkg.blueprints.auth.routes.requests.get",
-                side_effect=[user_resp, emails_resp],
-            ),
-        ):
-            r = client.get("/api/v1/auth/github/callback?code=abc&state=expected-state")
-
-        assert r.status_code == 302
-        location = r.headers.get("Location", "")
-        assert location == "http://localhost:5173"
-        assert "token=" not in location
-        assert "refresh_token_cookie" in r.headers.get("Set-Cookie", "")
+        # Even if the browser replays the old cookie, the server rejects it.
+        replay_cookie = (
+            f"refresh_token_cookie={refresh_cookie}; csrf_refresh_token={csrf_cookie}"
+        )
+        r = client.post(
+            "/api/v1/auth/refresh",
+            headers={"X-CSRF-TOKEN": csrf_cookie, "Cookie": replay_cookie},
+        )
+        assert r.status_code == 401

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { readStorage, writeStorage } from "../utils/storage";
 
 export interface UseSettingsReturn {
   fontSize: number;
@@ -12,19 +13,21 @@ export interface UseSettingsReturn {
 
 export function useSettings(): UseSettingsReturn {
   const [fontSize, setFontSize] = useState<number>(() => {
-    const saved = parseInt(localStorage.getItem("fontSize") || "15", 10);
+    const saved = parseInt(readStorage("fontSize") || "15", 10);
     return isNaN(saved) ? 15 : saved;
   });
-  const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem("darkMode") === "true");
+  // Defaults to dark because :root and <meta name="theme-color"> are dark;
+  // defaulting to light flashed dark->light on every first visit.
+  const [darkMode, setDarkMode] = useState<boolean>(() => readStorage("darkMode") !== "false");
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem("fontSize", String(fontSize));
+    writeStorage("fontSize", String(fontSize));
   }, [fontSize]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("light-mode", !darkMode);
-    localStorage.setItem("darkMode", String(darkMode));
+    writeStorage("darkMode", String(darkMode));
   }, [darkMode]);
 
   useEffect(() => {

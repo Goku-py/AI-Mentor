@@ -11,6 +11,7 @@ import os
 import secrets
 from datetime import timedelta
 from typing import ClassVar
+from urllib.parse import urlparse
 
 from sqlalchemy.pool import NullPool, StaticPool
 
@@ -52,7 +53,9 @@ class BaseConfig:
     JWT_SECRET_KEY: str = (os.environ.get("JWT_SECRET_KEY") or "").strip() or secrets.token_hex(32)
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=15)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
-    JWT_TOKEN_LOCATION: ClassVar[list] = ["headers", "cookies"]
+    # Headers only: the backend never sets an access-token cookie, so accepting one
+    # would let a cookie ambiently authenticate state-changing endpoints (e.g. /analyze).
+    JWT_TOKEN_LOCATION: ClassVar[list] = ["headers"]
     JWT_COOKIE_CSRF_PROTECT: bool = True
     JWT_COOKIE_SAMESITE: str = "Lax"
 
@@ -63,11 +66,19 @@ class BaseConfig:
         if _raw_db_url.startswith("postgres://")
         else _raw_db_url
     )
+    # requirements.lock ships psycopg v3, not psycopg2. Force the driver so
+    # SQLAlchemy 2.0 does not select its psycopg2 dialect by default.
+    if SQLALCHEMY_DATABASE_URI.startswith("postgresql://"):
+        SQLALCHEMY_DATABASE_URI = (
+            "postgresql+psycopg://" + SQLALCHEMY_DATABASE_URI[len("postgresql://") :]
+        )
     if "sqlite" not in _raw_db_url and "sslmode" not in _raw_db_url:
-        if "?" in SQLALCHEMY_DATABASE_URI:
-            SQLALCHEMY_DATABASE_URI += "&sslmode=require"
-        else:
-            SQLALCHEMY_DATABASE_URI += "?sslmode=require"
+        # Managed Postgres needs TLS; localhost/CI Postgres does not.
+        _db_host = (urlparse(SQLALCHEMY_DATABASE_URI).hostname or "").lower()
+        if _db_host not in {"localhost", "127.0.0.1", "::1", ""}:
+            SQLALCHEMY_DATABASE_URI += (
+                "&sslmode=require" if "?" in SQLALCHEMY_DATABASE_URI else "?sslmode=require"
+            )
     SQLALCHEMY_TRACK_MODIFICATIONS: bool = False
 
     # Rate limiting
@@ -83,19 +94,15 @@ class BaseConfig:
     SANDBOX_IMAGES: ClassVar[dict[str, str]] = {
         "python": os.environ.get(
             "SANDBOX_IMAGE_PYTHON",
-            "python:3.11-slim@sha256:b5d546c4bec684141f6eeb38593911c1ef56ca14f481a14c8a45c89c822a2857",
-        ),
-        "javascript": os.environ.get(
-            "SANDBOX_IMAGE_NODE",
-            "node:18-slim@sha256:ddb3a1b4a81ee454c147b0e9f87baa9eee8468c11ed5fca1c33204f73d48f1ef",
+            "python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34",
         ),
         "gcc": os.environ.get(
             "SANDBOX_IMAGE_GCC",
-            "gcc:12@sha256:2f73c112972f5cb109ef3d5281cd64be78576e3cc97b662cd156694a85ae1284",
+            "gcc:12@sha256:3d8481d1f6831bdc43e7973c00b6af00298ec2de392f10ae879e652f185e956f",
         ),
         "java": os.environ.get(
             "SANDBOX_IMAGE_JAVA",
-            "openjdk:17-slim@sha256:d78b76268a76f7f4d872faf78fdfff71e207cfd474f960572c3ab146e2640506",
+            "eclipse-temurin:17-jdk@sha256:0a05b81b23c4695bbf6bfcd057feb642db27709891e77b97eedfd564800b4ffe",
         ),
     }
 
@@ -106,14 +113,27 @@ class BaseConfig:
     ACCOUNT_LOCKOUT_MINUTES: int = int(os.environ.get("ACCOUNT_LOCKOUT_MINUTES", "15"))
 
     # ------------------------------------------------------------------
-    # JWT token blacklist (in-memory for dev, Redis for prod)
+    # JWT token blacklist storage (in-memory for dev, Redis for prod).
+    # The enabled/storage decision is resolved once in create_app()'s
+    # _init_extensions(), which overwrites both keys on app.config.
     # ------------------------------------------------------------------
-    JWT_BLACKLIST_ENABLED: bool = os.environ.get(
-        "JWT_BLACKLIST_ENABLED", "False"
-    ).strip().lower() in ("1", "true", "yes")
     JWT_BLACKLIST_STORAGE_URI: str = os.environ.get(
         "JWT_BLACKLIST_STORAGE_URI", "memory://"
     )
+
+    # ------------------------------------------------------------------
+    # Host (non-Docker) code execution. Running untrusted student code as a
+    # direct child of the Flask process has no namespace/uid/network isolation,
+    # so it is forbidden in Production — Docker sandbox only.
+    # analyzer/core.py::_host_execution_allowed() is the consumer to migrate.
+    # ------------------------------------------------------------------
+    ALLOW_HOST_EXECUTION: bool = os.environ.get("HOST_EXECUTION_ENABLED") == "1"
+
+    # ------------------------------------------------------------------
+    # Shared secret required of anonymous /analyze callers (X-API-Key).
+    # Read from app.config at request time so it can be overridden in tests.
+    # ------------------------------------------------------------------
+    ANALYZE_API_KEY: str = (os.environ.get("ANALYZE_API_KEY") or "").strip()
 
 
 # Set pool options AFTER class definition so _db_engine_options() can be called cleanly
@@ -131,6 +151,8 @@ class DevelopmentConfig(BaseConfig):
 class ProductionConfig(BaseConfig):
     DEBUG: bool = False
     MAX_CONTENT_LENGTH: int = 512 * 1024
+    # Untrusted code must go through the Docker sandbox in Production.
+    ALLOW_HOST_EXECUTION: bool = False
     JWT_COOKIE_SECURE: bool = True
     SESSION_COOKIE_SECURE: bool = True
     SESSION_COOKIE_HTTPONLY: bool = True
@@ -153,7 +175,7 @@ class ProductionConfig(BaseConfig):
             msg = (
                 "CRITICAL ERROR: FLASK_DEBUG env var is set to a truthy value in Production. "
                 "This enables the Werkzeug debugger, which allows arbitrary code execution. "
-                "Delete the FLASK_DEBUG env var from Railway dashboard."
+                "Delete the FLASK_DEBUG env var from the hosting dashboard."
             )
             raise RuntimeError(msg)
 
@@ -163,6 +185,16 @@ class ProductionConfig(BaseConfig):
                 "CRITICAL ERROR: DATABASE_URL points to SQLite in Production. "
                 "SQLite does not support concurrent Gunicorn workers. "
                 "Set DATABASE_URL to a PostgreSQL connection string."
+            )
+            raise RuntimeError(msg)
+
+        if os.environ.get("HOST_EXECUTION_ENABLED") == "1":
+            msg = (
+                "CRITICAL ERROR: HOST_EXECUTION_ENABLED=1 is not permitted in Production. "
+                "Running untrusted student code as a direct child of the app has no "
+                "namespace/uid/network isolation. Untrusted code requires the Docker "
+                "sandbox. Delete the HOST_EXECUTION_ENABLED env var from the hosting "
+                "dashboard."
             )
             raise RuntimeError(msg)
 
@@ -200,7 +232,7 @@ class ProductionConfig(BaseConfig):
                 continue
             if "${{" in uri:
                 msg = (
-                    f"CRITICAL ERROR: {name} has unresolved Railway ref ({uri}). "
+                    f"CRITICAL ERROR: {name} has unresolved platform ref ({uri}). "
                     "Provision Redis (New → Database → Redis) or "
                     f"delete {name} from env vars (app auto-detects REDIS_URL)."
                 )
@@ -208,7 +240,7 @@ class ProductionConfig(BaseConfig):
             if uri.startswith("/"):
                 msg = (
                     f"CRITICAL ERROR: {name} starts with '/' ({uri}). "
-                    "Unresolved Railway ${{Redis.REDIS_URL}} — Redis plugin not linked. "
+                    "Unresolved ${{Redis.REDIS_URL}} reference — Redis service not linked. "
                     "Delete this env var — the app auto-detects REDIS_URL."
                 )
                 raise RuntimeError(msg)
@@ -231,9 +263,9 @@ class ProductionConfig(BaseConfig):
 
         if not _has_redis:
             current_app.logger.warning(
-                "Production: No REDIS_URL detected. Rate limits are per-worker "
-                "(4 workers x 10 req/min = 40 req/min effective). "
-                "Add Redis plugin in Railway dashboard for global rate limiting."
+                "Production: No REDIS_URL detected. Rate limits are process-local "
+                "(per-worker memory). "
+                "Provision a Redis service and set REDIS_URL for global rate limiting."
             )
         elif not _rate_set:
             current_app.logger.info(
@@ -246,8 +278,8 @@ class ProductionConfig(BaseConfig):
             )
         elif not _has_redis and _blacklist_enabled not in {"1", "true", "yes"}:
             current_app.logger.warning(
-                "Production: JWT_BLACKLIST_ENABLED is not set. "
-                "Logout does not invalidate JWT tokens until Redis is provisioned."
+                "Production: JWT revocation is process-local (cleared on worker restart). "
+                "Set REDIS_URL for durable global revocation."
             )
 
 
@@ -267,6 +299,8 @@ class TestingConfig(BaseConfig):
     WTF_CSRF_ENABLED: bool = False  # no CSRF token needed in test client
     RATELIMIT_ENABLED: bool = False  # disable per-test rate-limit pollution
     JWT_COOKIE_SECURE: bool = False  # allow cookies over HTTP in tests
+    # Enforced by _init_extensions(): revocation state must stay process-local in pytest.
+    JWT_BLACKLIST_ENABLED: bool = False
 
 
 # Map name → class for create_app(config_name="testing") style

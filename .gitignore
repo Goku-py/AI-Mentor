@@ -17,6 +17,7 @@ venv/
 ENV/
 env/
 .venv
+.venv311/
 pip-log.txt
 pip-delete-this-directory.txt
 
@@ -30,14 +31,8 @@ instance/
 htmlcov/
 .tox/
 *,cover
-testsprite_tests/
 test-results/
-
-# TestSprite MCP (local config may contain credentials)
-.cursor/mcp.json
-testsprite_tests/tmp/
-testsprite_tests/**/__pycache__/
-testsprite_tests/**/*.pyc
+playwright-report/
 
 # IDE
 .vscode/
@@ -84,5 +79,11 @@ out.txt
 # Security audit reports (generated, not source)
 AUDIT_REPORT_*.md
 
-# Deepwork session state (persistent between prompts, never committed)
-.slim/deepwork/
+# Nested clone of this repo that lived inside the working tree (own .git,
+# own branches). Never a submodule — keep it out of the index if it returns.
+/AI Mentor/
+
+# Local agent/MCP state directories (tool caches + scratch output)
+.codedev-mcp/
+.headroom/
+.playwright-mcp/

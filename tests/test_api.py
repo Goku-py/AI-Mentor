@@ -8,6 +8,8 @@ import json
 
 import pytest
 
+from app_pkg.blueprints.api import routes as api_routes
+
 # client and auth_headers fixtures are provided by tests/conftest.py
 
 
@@ -175,23 +177,62 @@ class TestAnalyzeEndpoint:
         )
         assert response.status_code == 400
 
-    def test_analyze_requires_api_key_when_configured(self, client, monkeypatch):
-        """Analyze endpoint should require X-API-Key when ANALYZE_API_KEY is set."""
-        monkeypatch.setenv("ANALYZE_API_KEY", "test-api-key")
-        no_auth = client.post(
+    def test_analyze_allows_anonymous_callers(self, client):
+        """The X-API-Key gate was dropped: signed-out browser users can analyze."""
+        client.application.config["ANALYZE_API_KEY"] = "test-api-key"
+        response = client.post(
             "/api/v1/analyze",
             data=json.dumps({"code": 'print("hello")', "language": "python"}),
             content_type="application/json",
         )
-        assert no_auth.status_code == 401
+        assert response.status_code == 200
 
-        with_auth = client.post(
+    def test_analyze_ignores_wrong_api_key_when_anonymous(self, client):
+        """A stale/incorrect X-API-Key must not lock an anonymous caller out."""
+        client.application.config["ANALYZE_API_KEY"] = "test-api-key"
+        response = client.post(
             "/api/v1/analyze",
             data=json.dumps({"code": 'print("hello")', "language": "python"}),
             content_type="application/json",
-            headers={"X-API-Key": "test-api-key"},
+            headers={"X-API-Key": "wrong-key"},
         )
-        assert with_auth.status_code == 200
+        assert response.status_code == 200
+
+    def test_analyze_allows_authenticated_without_api_key(self, client, auth_headers, monkeypatch):
+        """A valid JWT satisfies /analyze auth without any X-API-Key."""
+        client.application.config["ANALYZE_API_KEY"] = "test-api-key"
+        response = client.post(
+            "/api/v1/analyze",
+            data=json.dumps({"code": 'print("hello")', "language": "python"}),
+            content_type="application/json",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+
+    def test_analyze_allows_authenticated_with_wrong_api_key(
+        self, client, auth_headers, monkeypatch
+    ):
+        """Authenticated callers never need to know the server-side API key."""
+        client.application.config["ANALYZE_API_KEY"] = "test-api-key"
+        headers = {**auth_headers, "X-API-Key": "wrong-key"}
+        response = client.post(
+            "/api/v1/analyze",
+            data=json.dumps({"code": 'print("hello")', "language": "python"}),
+            content_type="application/json",
+            headers=headers,
+        )
+        assert response.status_code == 200
+
+    def test_analyze_rejects_invalid_jwt(self, client, monkeypatch):
+        """A malformed Authorization header is still rejected, not silently downgraded."""
+        client.application.config["ANALYZE_API_KEY"] = "test-api-key"
+        response = client.post(
+            "/api/v1/analyze",
+            data=json.dumps({"code": 'print("hello")', "language": "python"}),
+            content_type="application/json",
+            headers={"Authorization": "Bearer invalid-token"},
+        )
+        assert response.status_code in (401, 422)
 
     def test_analyze_blocks_abuse_pattern(self, client):
         """Analyze endpoint should block obviously dangerous payload patterns."""
@@ -206,117 +247,98 @@ class TestAnalyzeEndpoint:
         assert "security policy" in data.get("error", "").lower()
 
 
-class TestHistoryEndpoint:
-    """Test DB-backed analyze history endpoint (requires JWT)."""
+class TestLanguageAvailability:
+    """The API host has no toolchains when execution runs on the runner VM."""
 
-    def test_history_requires_auth(self, client):
-        """GET /history returns 401 for unauthenticated requests."""
-        response = client.get("/api/v1/history")
-        assert response.status_code == 401
+    @pytest.fixture(autouse=True)
+    def _restore_tools(self):
+        original = api_routes.AVAILABLE_TOOLS
+        yield
+        api_routes.AVAILABLE_TOOLS = original
 
-    def test_history_empty_for_new_user(self, client, auth_headers):
-        """A newly registered user starts with an empty history."""
-        response = client.get("/api/v1/history", headers=auth_headers)
-        assert response.status_code == 200
-        data = response.get_json()
-        assert data["ok"] is True
-        assert data["history"] == []
+    @pytest.mark.parametrize("language", ["java", "c", "cpp"])
+    def test_remote_runner_does_not_422_missing_tools(self, client, monkeypatch, language):
+        """On Render only python exists locally; the gate must not fire."""
+        monkeypatch.setenv("EXECUTION_RUNNER_URL", "http://runner:5001")
+        api_routes._refresh_tools()  # noqa: SLF001
+        assert api_routes.AVAILABLE_TOOLS[language] is True
 
-    def test_history_appends_on_analyze(self, client, auth_headers):
-        """Analyze call made with auth should appear in the user's history."""
-        client.post(
+        response = client.post(
             "/api/v1/analyze",
-            json={"code": 'print("hello world")', "language": "python"},
-            headers=auth_headers,
+            data=json.dumps({"code": "int x = 1;", "language": language}),
+            content_type="application/json",
         )
+        assert response.status_code != 422
 
-        response = client.get("/api/v1/history", headers=auth_headers)
-        assert response.status_code == 200
-        data = response.get_json()
-        assert len(data["history"]) >= 1
-        # History is DESC (most recent first)
-        latest = data["history"][0]
-        assert "timestamp" in latest
-        assert latest["language"] == "python"
-        assert isinstance(latest["had_error"], bool)
+    def test_local_mode_still_422_missing_tools(self, client, monkeypatch):
+        """Without a runner, a missing toolchain is still an explicit 422."""
+        monkeypatch.delenv("EXECUTION_RUNNER_URL", raising=False)
+        # Docker may be running on the dev machine; this test covers the
+        # no-sandbox path, so force the runtime probe to report unavailable.
+        monkeypatch.setattr(
+            api_routes,
+            "sandbox_runtime_status",
+            lambda: {"ok": False, "mode": "unavailable"},
+        )
+        monkeypatch.setattr(
+            api_routes,
+            "verify_tools",
+            lambda: dict.fromkeys(["python", "java", "c", "cpp"], False),
+        )
+        api_routes._refresh_tools()  # noqa: SLF001
+        assert api_routes.AVAILABLE_TOOLS["java"] is False
 
-    def test_history_returns_at_most_10_entries(self, client, auth_headers):
-        """History endpoint returns at most 10 items regardless of how many are stored."""
-        for idx in range(12):
-            client.post(
-                "/api/v1/analyze",
-                json={"code": f"print({idx})", "language": "python"},
-                headers=auth_headers,
-            )
-
-        response = client.get("/api/v1/history", headers=auth_headers)
-        assert response.status_code == 200
-        data = response.get_json()
-        assert len(data["history"]) == 10
-
-    def test_history_delete_clears_entries(self, client, auth_headers):
-        """DELETE /history should remove all entries for the current user."""
-        client.post(
+        response = client.post(
             "/api/v1/analyze",
-            json={"code": 'print("to clear")', "language": "python"},
-            headers=auth_headers,
+            data=json.dumps({"code": "public class Main {}", "language": "java"}),
+            content_type="application/json",
         )
-
-        clear_response = client.delete("/api/v1/history", headers=auth_headers)
-        assert clear_response.status_code == 200
-        clear_data = clear_response.get_json()
-        assert clear_data["ok"] is True
-        assert clear_data["history"] == []
-
-        history_response = client.get("/api/v1/history", headers=auth_headers)
-        assert history_response.get_json()["history"] == []
-
-    def test_history_isolated_between_users(self, client):
-        """User A's history must not be visible to User B."""
-
-        def _login(email):
-            client.post("/api/v1/auth/register", json={"email": email, "password": "TestPass1!"})
-            resp = client.post(
-                "/api/v1/auth/login",
-                json={"email": email, "password": "TestPass1!"},
-            )
-            return {"Authorization": f"Bearer {resp.get_json()['access_token']}"}
-
-        headers_a = _login("user_a@example.local")
-        headers_b = _login("user_b@example.local")
-
-        # User A submits code
-        client.post(
-            "/api/v1/analyze",
-            json={"code": 'print("user_a")', "language": "python"},
-            headers=headers_a,
-        )
-
-        # User B's history must be empty
-        response = client.get("/api/v1/history", headers=headers_b)
-        assert response.get_json()["history"] == []
+        assert response.status_code == 422
+        assert "not installed" in json.loads(response.data)["error"]
 
 
 class TestRootEndpoint:
     """Test root endpoint (serves the frontend SPA)."""
 
-    def test_root_endpoint_exists(self, client):
-        """Root endpoint should return 200 (serves index.html or fallback)."""
+    def test_root_endpoint_serves_index(self, client, tmp_path):
+        """Root serves index.html from the configured static folder.
+
+        The test does not depend on a committed dist/ build: CI runs the backend
+        suite before (or without) building the frontend.
+        """
+        (tmp_path / "index.html").write_text(
+            "<!doctype html><title>spa-test</title>", encoding="utf-8"
+        )
+        client.application.static_folder = str(tmp_path)
         response = client.get("/")
-        # The app serves a built frontend; 200 or 404 (dist not built) are both
-        # acceptable in a test environment without a built frontend.
-        assert response.status_code in (200, 404)
+        assert response.status_code == 200
+        assert b"spa-test" in response.data
+
+        # Unknown client-side route boots the SPA; unknown API path stays 404.
+        spa = client.get("/some-client-route")
+        assert spa.status_code == 200
+        assert b"spa-test" in spa.data
+        assert client.get("/api/v1/nope").status_code == 404
+        assert client.get("/missing.js").status_code == 404
 
 
 class TestCORSHeaders:
     """Test CORS configuration."""
 
     def test_cors_headers_present(self, client):
-        """Response should include CORS headers."""
-        response = client.options("/api/v1/analyze")
-        # CORS headers should be set
-        # The actual check depends on flask-cors configuration
+        """Preflight response must echo the allowed origin and list the methods."""
+        response = client.options(
+            "/api/v1/analyze",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "X-CSRF-TOKEN",
+            },
+        )
         assert response.status_code == 200
+        assert response.headers.get("Access-Control-Allow-Origin") == "http://localhost:5173"
+        assert "POST" in response.headers.get("Access-Control-Allow-Methods", "")
+        assert "X-CSRF-TOKEN" in response.headers.get("Access-Control-Allow-Headers", "")
 
 
 class TestDebugSecurityEndpoints:

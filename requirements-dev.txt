@@ -1,0 +1,7 @@
+# Development and test tooling. Runtime dependencies live in requirements.txt
+# and are pinned in requirements.lock.
+pytest>=8.0
+pytest-asyncio>=0.24
+pytest-cov>=5.0
+ruff>=0.8
+pip-audit>=2.7

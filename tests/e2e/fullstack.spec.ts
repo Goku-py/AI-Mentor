@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-const TEST_EMAIL = "testsprite@example.com";
-const TEST_PASSWORD = "TestSprite1!";
+const TEST_EMAIL = "e2e@example.com";
+const TEST_PASSWORD = "E2ePass1!";
 
 test.describe("full-stack (real backend via Vite proxy)", () => {
   test.beforeAll(async ({ request }) => {
@@ -31,14 +31,32 @@ test.describe("full-stack (real backend via Vite proxy)", () => {
     });
   });
 
-  test("auth login shows user badge", async ({ page }) => {
+  const login = async (page: import("@playwright/test").Page) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.locator("#auth-email").fill(TEST_EMAIL);
     await page.locator("#auth-password").fill(TEST_PASSWORD);
     await page.locator("button.auth-submit").click();
     await expect(page.locator(".auth-user-badge")).toBeVisible({ timeout: 10_000 });
+  };
+
+  test("auth login shows user badge", async ({ page }) => {
+    await login(page);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  });
+
+  test("session survives a page reload (refresh cookie works)", async ({ page }) => {
+    await login(page);
+    await page.reload();
+    await expect(page.locator(".auth-user-badge")).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("sign out survives a page reload", async ({ page }) => {
+    await login(page);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator(".auth-user-badge")).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator(".auth-user-badge")).toHaveCount(0);
   });
 
   test("theme toggle changes document class", async ({ page }) => {

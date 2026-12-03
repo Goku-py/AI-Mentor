@@ -5,8 +5,10 @@ def test_analyze_sandbox_unavailable(client, monkeypatch):
     """When Docker is not available the analyze endpoint should return
     an `execution` dict with an error of type `SandboxUnavailable`.
     """
-    # Simulate Docker SDK not installed
-    monkeypatch.setattr(analyzer, "docker", None)
+    # Simulate Docker SDK not installed (core reads analyzer.core.docker).
+    monkeypatch.setattr(analyzer.core, "docker", None)
+    # Keep the host fallback from masking the sandbox failure.
+    client.application.config["ALLOW_HOST_EXECUTION"] = False
 
     resp = client.post(
         "/api/v1/analyze",

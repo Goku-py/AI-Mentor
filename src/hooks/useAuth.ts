@@ -5,8 +5,8 @@ import {
   authFetch,
   tryRefreshToken as apiTryRefresh,
   fetchUser,
+  hasRefreshSession,
   logout as apiLogout,
-  sessionRestore,
 } from "../services/api";
 
 // ponytail: mutex so concurrent 401s share one in-flight refresh call.
@@ -47,20 +47,6 @@ export function useAuth(): UseAuthReturn {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    sessionRestore(controller.signal)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r)))
-      .then(async (data: { access_token: string }) => {
-        setAccessToken(data.access_token);
-        const u = await fetchUser(data.access_token);
-        if (u) setUser(u);
-      })
-      .catch(() => { /* No valid session */ });
-
-    return () => controller.abort();
-  }, []);
-
   const tryRefreshToken = useCallback(async (): Promise<string | null> => {
     if (_refreshPromise) return _refreshPromise;
     _refreshPromise = apiTryRefresh()
@@ -75,6 +61,24 @@ export function useAuth(): UseAuthReturn {
       });
     return _refreshPromise;
   }, []);
+
+  // Session restore goes through the same mutex as 401 retries: StrictMode
+  // runs this effect twice, and two concurrent refreshes would rotate the
+  // cookie twice and make the second call race a revoked token.
+  useEffect(() => {
+    // Anonymous visitors have no refresh cookie; skip the request entirely
+    // instead of burning the refresh rate limit on a guaranteed 401.
+    if (!hasRefreshSession()) return;
+    let cancelled = false;
+    tryRefreshToken()
+      .then(async (token) => {
+        if (!token || cancelled) return;
+        const u = await fetchUser(token);
+        if (!cancelled && u) setUser(u);
+      })
+      .catch(() => { /* No valid session */ });
+    return () => { cancelled = true; };
+  }, [tryRefreshToken]);
 
   const handleUnauthenticated = useCallback(() => {
     setUser(null);
@@ -98,34 +102,48 @@ export function useAuth(): UseAuthReturn {
         setAuthError("Email address is not valid.");
         return;
       }
-      if (authForm.password.length < 8) {
-        setAuthError("Password must be at least 8 characters.");
-        return;
-      }
-      if (authForm.password.length > 128) {
-        setAuthError("Password must be at most 128 characters.");
-        return;
-      }
-      const hasDigit = /\d/.test(authForm.password);
-      const hasSpecial = /[^a-zA-Z0-9]/.test(authForm.password);
-      if (!hasDigit && !hasSpecial) {
-        setAuthError("Password must contain at least one digit or special character.");
-        return;
+      // Strength rules are a registration policy only. Enforcing them on login
+      // locks out legacy and OAuth accounts (password_hash = None) and turns
+      // the differing messages into a credential oracle.
+      if (authTab === "register") {
+        if (authForm.password.length < 8) {
+          setAuthError("Password must be at least 8 characters.");
+          return;
+        }
+        if (authForm.password.length > 128) {
+          setAuthError("Password must be at most 128 characters.");
+          return;
+        }
+        const hasDigit = /\d/.test(authForm.password);
+        const hasSpecial = /[^a-zA-Z0-9]/.test(authForm.password);
+        if (!hasDigit && !hasSpecial) {
+          setAuthError("Password must contain at least one digit or special character.");
+          return;
+        }
       }
 
       setAuthLoading(true);
-      const path = authTab === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
-      const result = await authFetch(path, authForm, csrfToken);
-      setAuthLoading(false);
-      if (!result.ok) {
-        setAuthError((result.data?.error as string) || "Something went wrong. Please try again.");
-        return;
+      try {
+        const path = authTab === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
+        // CSRF tokens expire after an hour. Refresh one per submit so a tab
+        // left open past the window does not fail with a confusing 400.
+        const freshToken = await fetchCsrfToken();
+        if (freshToken) setCsrfToken(freshToken);
+        const result = await authFetch(path, authForm, freshToken || csrfToken);
+        if (!result.ok) {
+          setAuthError((result.data?.error as string) || "Something went wrong. Please try again.");
+          return;
+        }
+        const resultData = result.data as { user: User; access_token: string };
+        setUser(resultData.user);
+        setAccessToken(resultData.access_token);
+        setShowAuthModal(false);
+        setAuthForm({ email: "", password: "" });
+      } catch {
+        setAuthError("Could not reach the server. Check your connection and try again.");
+      } finally {
+        setAuthLoading(false);
       }
-      const resultData = result.data as { user: User; access_token: string };
-      setUser(resultData.user);
-      setAccessToken(resultData.access_token);
-      setShowAuthModal(false);
-      setAuthForm({ email: "", password: "" });
     },
     [authForm, authTab, csrfToken],
   );

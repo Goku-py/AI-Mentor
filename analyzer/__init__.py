@@ -1,17 +1,5 @@
 from analyzer.core import (
-    APIError as APIError,
-)
-from analyzer.core import (
-    ContainerError as ContainerError,
-)
-from analyzer.core import (
-    DockerException as DockerException,
-)
-from analyzer.core import (
     Issue as Issue,
-)
-from analyzer.core import (
-    SafeResult as SafeResult,
 )
 from analyzer.core import (
     _analyze_c as _analyze_c,
@@ -21,9 +9,6 @@ from analyzer.core import (
 )
 from analyzer.core import (
     _analyze_java as _analyze_java,
-)
-from analyzer.core import (
-    _analyze_javascript as _analyze_javascript,
 )
 from analyzer.core import (
     _analyze_language_not_yet_supported as _analyze_language_not_yet_supported,
@@ -68,9 +53,6 @@ from analyzer.core import (
     _run_host_sandboxed as _run_host_sandboxed,
 )
 from analyzer.core import (
-    _run_node as _run_node,
-)
-from analyzer.core import (
     _run_python as _run_python,
 )
 from analyzer.core import (
@@ -86,6 +68,9 @@ from analyzer.core import (
     docker as docker,
 )
 from analyzer.core import (
+    execution_is_remote as execution_is_remote,
+)
+from analyzer.core import (
     run_in_sandbox as run_in_sandbox,
 )
 from analyzer.core import (
@@ -96,12 +81,6 @@ from analyzer.core import (
 )
 from analyzer.errors import (
     _ERROR_HELP as _ERROR_HELP,
-)
-from analyzer.errors import (
-    _javascript_error_help as _javascript_error_help,
-)
-from analyzer.errors import (
-    _parse_node_error as _parse_node_error,
 )
 from analyzer.errors import (
     _parse_python_traceback as _parse_python_traceback,
@@ -126,6 +105,9 @@ from analyzer.mentorship import (
 )
 from analyzer.mentorship import (
     MAX_GLOBAL_AI_CALLS_PER_DAY as MAX_GLOBAL_AI_CALLS_PER_DAY,
+)
+from analyzer.mentorship import (
+    _ai_cache_key as _ai_cache_key,
 )
 from analyzer.mentorship import (
     _ai_mentor_status_from_feedback as _ai_mentor_status_from_feedback,

@@ -1,0 +1,7 @@
+# Test fixtures intentionally use dummy JWT secrets.
+# These are not credentials and are never used outside pytest.
+[allowlist]
+description = "Dummy secrets in the security test suite"
+paths = [
+  '''tests/test_security.py''',
+]
