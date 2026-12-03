@@ -14,4 +14,4 @@ httpx>=0.28.1
 docker>=7.1.0
 redis>=5.0.0
 requests>=2.31.0
-psycopg2-binary==2.9.13
+psycopg[binary]>=3.2

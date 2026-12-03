@@ -11,6 +11,7 @@ import os
 import secrets
 from datetime import timedelta
 from typing import ClassVar
+from urllib.parse import urlparse
 
 from sqlalchemy.pool import NullPool, StaticPool
 
@@ -66,10 +67,12 @@ class BaseConfig:
         else _raw_db_url
     )
     if "sqlite" not in _raw_db_url and "sslmode" not in _raw_db_url:
-        if "?" in SQLALCHEMY_DATABASE_URI:
-            SQLALCHEMY_DATABASE_URI += "&sslmode=require"
-        else:
-            SQLALCHEMY_DATABASE_URI += "?sslmode=require"
+        # Managed Postgres needs TLS; localhost/CI Postgres does not.
+        _db_host = (urlparse(SQLALCHEMY_DATABASE_URI).hostname or "").lower()
+        if _db_host not in {"localhost", "127.0.0.1", "::1", ""}:
+            SQLALCHEMY_DATABASE_URI += (
+                "&sslmode=require" if "?" in SQLALCHEMY_DATABASE_URI else "?sslmode=require"
+            )
     SQLALCHEMY_TRACK_MODIFICATIONS: bool = False
 
     # Rate limiting

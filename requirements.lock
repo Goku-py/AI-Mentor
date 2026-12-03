@@ -91,8 +91,10 @@ packaging==26.0
     # via
     #   gunicorn
     #   limits
-psycopg2-binary==2.9.13
+psycopg==3.3.9
     # via -r requirements.txt
+psycopg-binary==3.3.9 ; implementation_name != 'pypy'
+    # via psycopg
 pyjwt==2.13.0
     # via flask-jwt-extended
 python-dotenv==1.2.2
@@ -119,7 +121,10 @@ typing-extensions==4.15.0
     #   anyio
     #   flask-limiter
     #   limits
+    #   psycopg
     #   sqlalchemy
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via psycopg
 urllib3==2.7.0
     # via
     #   docker

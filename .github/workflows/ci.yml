@@ -170,7 +170,9 @@ jobs:
     permissions:
       contents: read
     # Only meaningful on PRs — GitHub has no base commit on a push event.
-    if: github.event_name == 'pull_request'
+    # Opt-in: the action is unsupported for some OSS repositories and otherwise
+    # leaves a permanent red check.
+    if: github.event_name == 'pull_request' && vars.ENABLE_DEPENDENCY_REVIEW == 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/dependency-review-action@v4
@@ -231,11 +233,11 @@ jobs:
       - name: Run migrations (upgrade)
         run: flask db upgrade
         env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test
+          DATABASE_URL: postgresql://test:test@localhost:5432/test?sslmode=disable
           FLASK_ENV: development
 
       - name: Verify rollback (downgrade)
         run: flask db downgrade
         env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test
+          DATABASE_URL: postgresql://test:test@localhost:5432/test?sslmode=disable
           FLASK_ENV: development

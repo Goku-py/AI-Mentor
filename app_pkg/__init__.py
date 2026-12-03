@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -214,6 +215,11 @@ def create_app(config=None) -> Flask:
     else:
         config_obj = config
     app.config.from_object(config_obj)
+
+    # SQLite cannot create the parent directory. A fresh checkout has no
+    # instance/ folder, so `flask db upgrade` would fail before the app starts.
+    if str(app.config.get("SQLALCHEMY_DATABASE_URI", "")).startswith("sqlite"):
+        Path(app.instance_path).mkdir(parents=True, exist_ok=True)
 
     is_prod = _is_production_env() or isinstance(config_obj, ProductionConfig)
 

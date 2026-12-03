@@ -240,8 +240,8 @@ Run these once after the first deploy and after every runner image change:
       `DATABASE_URL`, `ALLOWED_ORIGINS`, `NVIDIA_API_KEY`, optional
       `GEMINI_API_KEY`, `REDIS_URL`, `EXECUTION_RUNNER_URL`, and the matching
       `EXECUTION_RUNNER_SECRET`.
-- [ ] Vercel has `API_BACKEND_ORIGIN` set and `/api/v1/health` returns 200
-      through the Vercel origin.
+- [ ] `vercel.json` proxies `/api/*` to the correct Render URL, and
+      `/api/v1/health` returns 200 through the Vercel origin.
 - [ ] `flask runner-check` passes Python, Java, C and C++.
 - [ ] `/api/v1/health` reports `sandbox.ok: true` and `ai_mentor_enabled: true`.
 - [ ] Sign in, reload the page, and confirm the session survives.

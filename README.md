@@ -143,7 +143,8 @@ spec locally, set `HOST_EXECUTION_ENABLED=1` if Docker is unavailable.
 
 The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 
-1. Set `API_BACKEND_ORIGIN` in Vercel so `/api/*` proxied requests resolve.
+1. `vercel.json` proxies `/api/*` to the Render backend URL. If that URL
+   changes, update the proxy destination and CSP `connect-src` there.
 2. Set `SECRET_KEY`, `JWT_SECRET_KEY`, `WTF_CSRF_SECRET_KEY`,
    `ALLOWED_ORIGINS`, `DATABASE_URL`, `NVIDIA_API_KEY`, optional `GEMINI_API_KEY`,
    and `REDIS_URL` on Render.
@@ -166,7 +167,7 @@ The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 | Java/C/C++ says tool missing | Install the compiler or use the runner VM |
 | No AI hint | `NVIDIA_API_KEY` is set with no extra spaces; check `/api/v1/debug/gemini-status` in development |
 | Session lost after reload | Refresh cookies require the `/auth/refresh` route and matching CSRF cookie; do not block cookies in the browser |
-| 502 from the API | `API_BACKEND_ORIGIN` is missing or the Render service is asleep |
+| 502 from the API | The Render service is asleep, or the backend URL in `vercel.json` is stale |
 
 ## License
 

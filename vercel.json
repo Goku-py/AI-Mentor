@@ -9,8 +9,7 @@
     },
     {
       "src": "/api/(.*)",
-      "dest": "${API_BACKEND_ORIGIN}/api/$1",
-      "env": ["API_BACKEND_ORIGIN"]
+      "dest": "https://ai-mentor-fi37.onrender.com/api/$1"
     },
     {
       "src": "/((?!api/|.*\\.[^/]+$).*)",
