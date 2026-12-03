@@ -1,10 +1,10 @@
 # Deploying the execution runner
 
-> **Render database URL:** Render's internal database hostname
-> (`dpg-...-a`) only resolves from a service in the same region. If the log says
-> `could not translate host name`, use the database's **External Database URL**,
-> move the web service and database to the same region, or recreate the database
-> if it has expired. Copy the full URL, including the password and port.
+> **Database:** use a Neon PostgreSQL **direct** connection string (not the
+> `-pooler` host) for this long-running Flask service. Copy the full URL from
+> Neon, including `?sslmode=require`, and store it as Render's `DATABASE_URL`.
+> Render's own `dpg-...-a` hostname is not used and must not remain in that
+> environment variable.
 
 The API host (Render — anything that is just a container) **cannot run a
 Docker daemon**. So untrusted student code is executed on a
@@ -243,7 +243,7 @@ visible to the daemon.
 Run these once after the first deploy and after every runner image change:
 
 - [ ] Render env has `SECRET_KEY`, `JWT_SECRET_KEY`, `WTF_CSRF_SECRET_KEY`,
-      `DATABASE_URL`, `ALLOWED_ORIGINS`, `NVIDIA_API_KEY`, optional
+      the Neon `DATABASE_URL`, `ALLOWED_ORIGINS`, `NVIDIA_API_KEY`, optional
       `GEMINI_API_KEY`, `REDIS_URL`, `EXECUTION_RUNNER_URL`, and the matching
       `EXECUTION_RUNNER_SECRET`.
 - [ ] `vercel.json` proxies `/api/*` to the correct Render URL, and

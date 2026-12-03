@@ -49,17 +49,12 @@ services:
         sync: false
       - key: EXECUTION_RUNNER_SECRET
         sync: false
+      # Neon PostgreSQL connection string. Paste the direct (non-pooler) URL
+      # from the Neon dashboard, including ?sslmode=require.
       - key: DATABASE_URL
-        fromDatabase:
-          name: ai-mentor-db
-          property: connectionString
+        sync: false
       # Provision Render Key Value (Redis) via dashboard and set here.
       # Auto-wires rate-limit DB 0 + JWT blacklist DB 1; without it the
       # app falls back to per-worker memory:// (fragmented state).
       - key: REDIS_URL
         sync: false
-
-databases:
-  - name: ai-mentor-db
-    databaseName: ai_mentor
-    plan: free
