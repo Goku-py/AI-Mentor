@@ -89,10 +89,20 @@ async def test_success_returns_content_and_caches(monkeypatch, quota):
     assert second == first
     assert len(client.calls) == 1
     call = client.calls[0]
-    assert "gemini-2.5-flash:generateContent" in call["url"]
+    assert "gemini-3.5-flash-lite:generateContent" in call["url"]
     assert call["headers"]["X-Goog-Api-Key"] == "test-key"
     assert call["json"]["contents"][0]["parts"][0]["text"]
     assert len(quota) == 1
+
+
+@pytest.mark.asyncio
+async def test_retired_model_uses_current_default(monkeypatch, quota):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    client = _use_client(monkeypatch, [_FakeResponse(body=GEMINI_OK)])
+
+    assert await _mentor() == "gemini hint"
+    assert "gemini-3.5-flash-lite:generateContent" in client.calls[0]["url"]
 
 
 @pytest.mark.asyncio

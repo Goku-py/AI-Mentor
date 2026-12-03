@@ -16,6 +16,17 @@ from analyzer.metrics import SECURITY_METRICS, _add_metric
 
 _logger = logging.getLogger(__name__)
 
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+_GEMINI_RETIRED_MODELS = {"gemini-2.5-flash"}
+
+
+def gemini_model_name() -> str:
+    """Return the configured model, replacing retired defaults."""
+    model = (os.environ.get("GEMINI_MODEL") or "").strip()
+    if model.lower() in {"", "default"} or model in _GEMINI_RETIRED_MODELS:
+        return GEMINI_DEFAULT_MODEL
+    return model
+
 
 def _get_valid_gemini_api_key() -> str | None:
     api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
@@ -218,9 +229,7 @@ def _ai_cache_key(code: str, language: str, error_context: str) -> str:
 
 async def _get_gemini_mentorship(prompt: str, cache_key: str, api_key: str) -> str:
     """Ask Gemini for a hint; returns text or a stable error code."""
-    gemini_model = (os.environ.get("GEMINI_MODEL") or "").strip()
-    if gemini_model.lower() in {"", "default"}:
-        gemini_model = "gemini-2.5-flash"
+    gemini_model = gemini_model_name()
     endpoint = (
         "https://generativelanguage.googleapis.com/v1beta/"
         f"models/{urllib.parse.quote_plus(gemini_model)}:generateContent"

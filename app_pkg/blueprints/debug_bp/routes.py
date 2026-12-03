@@ -16,6 +16,7 @@ import urllib.request
 from flask import Blueprint, jsonify
 
 from analyzer import sandbox_runtime_status
+from analyzer.mentorship import gemini_model_name
 from app_pkg.extensions import limiter
 
 debug_bp = Blueprint("debug", __name__, url_prefix="/api/v1")
@@ -37,9 +38,7 @@ def debug_gemini_status():  # noqa: C901, PLR0911, PLR0912
             }
         ), 200
 
-    gemini_model = (os.environ.get("GEMINI_MODEL") or "").strip()
-    if gemini_model.lower() in {"", "default"}:
-        gemini_model = "gemini-2.5-flash"
+    gemini_model = gemini_model_name()
     endpoint = (
         "https://generativelanguage.googleapis.com/v1beta/"
         f"models/{urllib.parse.quote_plus(gemini_model)}:generateContent"

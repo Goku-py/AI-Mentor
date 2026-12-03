@@ -29,6 +29,7 @@ from analyzer import (
     sandbox_runtime_status,
     verify_tools,
 )
+from analyzer.mentorship import gemini_model_name
 from app_pkg.extensions import csrf, db, limiter
 from app_pkg.observability import APP_START_TIME, APP_VERSION
 from app_pkg.security.middleware import SECURITY_METRICS, _add_metric, contains_abuse_pattern
@@ -147,7 +148,7 @@ def health():
         "ai_providers": {
             "gemini": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
         },
-        "ai_model": (os.environ.get("GEMINI_MODEL") or "").strip() or "gemini-2.5-flash",
+        "ai_model": gemini_model_name(),
         "ai_key_fingerprints": {
             "gemini": _key_fingerprint("GEMINI_API_KEY"),
         },

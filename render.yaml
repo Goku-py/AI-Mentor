@@ -19,7 +19,7 @@ services:
       - key: MAX_ANALYZE_CONCURRENCY
         value: 2
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: PYTHON_VERSION
         value: 3.11.0
       - key: SECRET_KEY
