@@ -1,0 +1,32 @@
+name: Keepalive
+
+# Render free services spin down after inactivity. GitHub's scheduler can run a
+# few minutes late, so 15 minutes is the requested cadence.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping frontend and backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Vercel frontend
+        run: |
+          curl -fsS --max-time 30 --retry 3 --retry-delay 10 --retry-all-errors \
+            https://ai-mentor-tech.vercel.app/ > /dev/null
+          echo "frontend OK"
+
+      - name: Ping Render health endpoint
+        run: |
+          curl -fsS --max-time 90 --retry 3 --retry-delay 10 --retry-all-errors \
+            https://ai-mentor-fi37.onrender.com/api/v1/health > /dev/null
+          echo "backend OK"
