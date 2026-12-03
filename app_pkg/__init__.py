@@ -244,7 +244,8 @@ def create_app(config=None) -> Flask:
     app.register_blueprint(api_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(static_bp)
-    app.register_blueprint(debug_bp)
+    if not is_prod:
+        app.register_blueprint(debug_bp)
 
     # Flask 3 removed config["ENV"]; resolve the env name the same way as
     # _is_production_env() or this exemption silently never runs.
