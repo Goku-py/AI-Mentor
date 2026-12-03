@@ -18,7 +18,10 @@ WORKDIR /app
 
 # Install Python dependencies from pinned lockfile (reproducible builds)
 COPY requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+# psycopg2 may survive in a stale Render build cache; the lockfile only ships
+# psycopg v3, so remove the old driver rather than letting SQLAlchemy pick it.
+RUN pip install --no-cache-dir -r requirements.lock \
+    && (pip uninstall -y psycopg2 psycopg2-binary || true)
 
 # Copy core files
 COPY app.py ./

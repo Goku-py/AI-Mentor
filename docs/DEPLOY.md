@@ -1,5 +1,11 @@
 # Deploying the execution runner
 
+> **Render database URL:** Render's internal database hostname
+> (`dpg-...-a`) only resolves from a service in the same region. If the log says
+> `could not translate host name`, use the database's **External Database URL**,
+> move the web service and database to the same region, or recreate the database
+> if it has expired. Copy the full URL, including the password and port.
+
 The API host (Render — anything that is just a container) **cannot run a
 Docker daemon**. So untrusted student code is executed on a
 separate, cheap VM that owns Docker, and the API host calls it over private
