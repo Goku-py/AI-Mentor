@@ -207,22 +207,10 @@ jobs:
 
   test-migrations:
     name: Database Migrations
-    # Service-container port publishing is broken on ubuntu-26.04 runners.
+    # Service-container port publishing is unreliable on the hosted runners.
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.11
@@ -232,6 +220,21 @@ jobs:
           cache: pip
       - name: Install deps
         run: pip install -r requirements.lock
+
+      - name: Start PostgreSQL
+        run: |
+          docker run -d --name pg --network host \
+            -e POSTGRES_USER=test \
+            -e POSTGRES_PASSWORD=test \
+            -e POSTGRES_DB=test \
+            postgres:16-alpine
+          for i in $(seq 1 30); do
+            if docker exec pg pg_isready -U test; then exit 0; fi
+            sleep 1
+          done
+          docker logs pg
+          exit 1
+
       - name: Run migrations (upgrade)
         run: flask db upgrade
         env:
@@ -243,3 +246,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test?sslmode=disable
           FLASK_ENV: development
+
+      - name: Stop PostgreSQL
+        if: always()
+        run: docker rm -f pg || true

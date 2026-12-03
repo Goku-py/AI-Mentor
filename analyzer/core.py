@@ -446,7 +446,8 @@ def run_in_sandbox_local(
                 )
 
             try:
-                client = docker.from_env(timeout=2)
+                # Execution needs a normal timeout; 2s is only for /health.
+                client = docker.from_env(timeout=30)
             except Exception as docker_err:  # noqa: BLE001
                 if _host_execution_allowed():
                     host_cmd = _format_host_cmd(cmd, source_path, tmp_dir, main_class)
