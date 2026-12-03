@@ -265,7 +265,9 @@ async def _get_nvidia_mentorship(prompt: str, cache_key: str) -> str:
                     "model": candidate,
                     "messages": [{"role": "user", "content": prompt}],
                     "temperature": 0.2,
-                    "max_tokens": 500,
+                    # Reasoning models can spend most of the budget before
+                    # emitting content; 500 was leaving empty answers.
+                    "max_tokens": 1200,
                 }
                 for attempt in range(3):
                     response = await client.post(
@@ -419,7 +421,7 @@ async def _get_ai_mentorship(
             if nvidia_error is None:
                 # Gemini-only deployment: keep its own mapped failure code.
                 return gemini_result
-            if nvidia_error == "AI_MENTOR_QUOTA_EXCEEDED":
+            if nvidia_error in {"AI_MENTOR_QUOTA_EXCEEDED", "AI_MENTOR_BAD_RESPONSE"}:
                 return nvidia_error
             if gemini_result == "AI_MENTOR_QUOTA_EXCEEDED":
                 return gemini_result

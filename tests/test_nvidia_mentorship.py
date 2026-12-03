@@ -106,7 +106,7 @@ async def test_nvidia_success_returns_content_and_caches(monkeypatch, quota):
     assert call["headers"]["Content-Type"] == "application/json"
     assert call["json"]["model"] == "minimaxai/minimax-m3.1-flash"
     assert call["json"]["temperature"] == 0.2
-    assert call["json"]["max_tokens"] == 500
+    assert call["json"]["max_tokens"] == 1200
     assert call["json"]["messages"][0]["role"] == "user"
     assert "x = 1/0" in call["json"]["messages"][0]["content"]
     assert len(quota) == 1, "one quota increment per logical call"
