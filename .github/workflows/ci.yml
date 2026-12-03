@@ -207,7 +207,8 @@ jobs:
 
   test-migrations:
     name: Database Migrations
-    runs-on: ubuntu-latest
+    # Service-container port publishing is broken on ubuntu-26.04 runners.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     services:
