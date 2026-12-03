@@ -11,6 +11,7 @@ Endpoints (all prefixed /api/v1):
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import secrets
 import threading
@@ -106,6 +107,11 @@ def _write_audit_log(user_id: int | None, language: str, code: str, *, had_error
         db.session.rollback()
 
 
+def _key_fingerprint(name: str) -> str | None:
+    value = (os.environ.get(name) or "").strip().strip("\"'").strip()
+    return hashlib.sha256(value.encode()).hexdigest()[:10] if value else None
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -145,6 +151,10 @@ def health():
             "gemini": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
         },
         "ai_model": (os.environ.get("NVIDIA_MODEL") or "minimaxai/minimax-m3.1-flash"),
+        "ai_key_fingerprints": {
+            "nvidia": _key_fingerprint("NVIDIA_API_KEY"),
+            "gemini": _key_fingerprint("GEMINI_API_KEY"),
+        },
     }
     return jsonify(payload)
 
