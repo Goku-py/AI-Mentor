@@ -24,7 +24,7 @@
 | AI hints | NVIDIA Build primary, Google Gemini fallback; quota/outage states surfaced |
 | Light/dark mode | Persisted; first paint is pre-resolved to avoid a flash |
 | Syntax highlighting | Prism, loaded per language |
-| Accounts | Email/password registration and login, JWT access + rotating refresh cookie |
+| Accounts | None; anonymous use with a local draft cache |
 | Safe execution | Docker sandbox on a dedicated runner; host fallback is dev-only |
 | Accessibility | Skip link, keyboard tab trap, focus return, live regions, reduced motion |
 

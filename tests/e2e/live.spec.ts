@@ -47,8 +47,7 @@ test("built app under real Flask CSP: no blocked scripts, main features work", a
 
   await page.goto("/does-not-exist");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
-  await page.getByRole("button", { name: "Sign in" }).first().click();
-  await expect(page.locator("#auth-email")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors.filter((t) => /Content Security Policy|Refused to/i.test(t))).toEqual([]);

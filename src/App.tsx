@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import { useAuth } from "./hooks/useAuth";
 import { useSettings } from "./hooks/useSettings";
 import { useCode } from "./hooks/useCode";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -8,7 +7,6 @@ import Toolbar from "./components/Toolbar/Toolbar";
 import EditorPane from "./components/Editor/EditorPane";
 import OutputPane from "./components/Output/OutputPane";
 import MentorPane from "./components/Output/MentorPane";
-import AuthModal from "./components/Auth/AuthModal";
 
 function NotFound() {
   return (
@@ -24,32 +22,13 @@ function NotFound() {
 }
 
 export default function App() {
-  const auth = useAuth();
   const settings = useSettings();
-  const code = useCode({
-    accessToken: auth.accessToken,
-    tryRefreshToken: auth.tryRefreshToken,
-    onUnauthenticated: auth.handleUnauthenticated,
-  });
+  const code = useCode();
 
-  const { setShowAuthModal, setAuthTab, setAuthError, setAuthForm, authForm } = auth;
   const { fileInputRef, handleLanguageChange: setLanguage } = code;
 
   // Stable identities: fresh inline arrows on every render would defeat
   // React.memo on Toolbar and re-trigger prop-dependent effects elsewhere.
-  const handleAuthModalClose = useCallback(() => {
-    setShowAuthModal(false);
-    // Do not keep a typed password in memory after the modal closes.
-    setAuthForm({ ...authForm, password: "" });
-  }, [setShowAuthModal, setAuthForm, authForm]);
-  const handleAuthTabChange = useCallback((tab: "login" | "register") => {
-    setAuthTab(tab);
-    setAuthError("");
-  }, [setAuthTab, setAuthError]);
-  const handleLoginClick = useCallback(() => {
-    setShowAuthModal(true);
-    setAuthTab("login");
-  }, [setShowAuthModal, setAuthTab]);
   const handleLanguageChange = useCallback((lang: string) => setLanguage(lang), [setLanguage]);
   const handleFileUploadClick = useCallback(() => fileInputRef.current?.click(), [fileInputRef]);
 
@@ -60,18 +39,6 @@ export default function App() {
         <a className="skip-link" href="#main-content">Skip to content</a>
         <ToastContainer />
         <div className="app-container">
-          {auth.showAuthModal && (
-            <AuthModal
-              authTab={auth.authTab}
-              authForm={auth.authForm}
-              authError={auth.authError}
-              authLoading={auth.authLoading}
-              onClose={handleAuthModalClose}
-              onTabChange={handleAuthTabChange}
-              onFormChange={auth.setAuthForm}
-              onSubmit={auth.handleAuthSubmit}
-            />
-          )}
           <input
             type="file"
             accept=".py,.java,.c,.cpp,.cc,.cxx"
@@ -89,7 +56,6 @@ export default function App() {
             darkMode={settings.darkMode}
             isFullscreen={settings.isFullscreen}
             isAnalyzing={code.isAnalyzing}
-            user={auth.user}
             onRun={code.handleRun}
             onCycleLanguage={code.cycleLanguage}
             onLanguageChange={handleLanguageChange}
@@ -99,8 +65,6 @@ export default function App() {
             onToggleFullscreen={settings.toggleFullscreen}
             onClearOutput={code.clearOutput}
             onFileUploadClick={handleFileUploadClick}
-            onLoginClick={handleLoginClick}
-            onLogout={auth.handleLogout}
           />
           <NotFound />
         </div>
@@ -113,19 +77,6 @@ export default function App() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <ToastContainer />
       <div className="app-container">
-        {auth.showAuthModal && (
-          <AuthModal
-            authTab={auth.authTab}
-            authForm={auth.authForm}
-            authError={auth.authError}
-            authLoading={auth.authLoading}
-            onClose={handleAuthModalClose}
-            onTabChange={handleAuthTabChange}
-            onFormChange={auth.setAuthForm}
-            onSubmit={auth.handleAuthSubmit}
-          />
-        )}
-
         <input
           type="file"
           accept=".py,.java,.c,.cpp,.cc,.cxx"
@@ -144,7 +95,6 @@ export default function App() {
           darkMode={settings.darkMode}
           isFullscreen={settings.isFullscreen}
           isAnalyzing={code.isAnalyzing}
-          user={auth.user}
           onRun={code.handleRun}
           onCycleLanguage={code.cycleLanguage}
           onLanguageChange={handleLanguageChange}
@@ -154,8 +104,6 @@ export default function App() {
           onToggleFullscreen={settings.toggleFullscreen}
           onClearOutput={code.clearOutput}
           onFileUploadClick={handleFileUploadClick}
-          onLoginClick={handleLoginClick}
-          onLogout={auth.handleLogout}
         />
 
         <main id="main-content" className="main-content" role="main" aria-label="Code editor and output">

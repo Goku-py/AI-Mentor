@@ -44,12 +44,6 @@ const formatExecutionError = (execution: ExecutionResult | null | undefined, fal
   return execution.stderr || error?.message || fallback;
 };
 
-export interface UseCodeOptions {
-  accessToken: string | null;
-  tryRefreshToken: () => Promise<string | null>;
-  onUnauthenticated: () => void;
-}
-
 export interface UseCodeReturn {
   code: string;
   language: string;
@@ -84,9 +78,7 @@ function loadDraft(): { code: string; language: string } {
   };
 }
 
-export function useCode(options: UseCodeOptions): UseCodeReturn {
-  const { accessToken, tryRefreshToken, onUnauthenticated } = options;
-
+export function useCode(): UseCodeReturn {
   const [initialDraft] = useState(loadDraft);
   const [code, setCode] = useState<string>(initialDraft.code);
   const [language, setLanguage] = useState<string>(initialDraft.language);
@@ -167,15 +159,7 @@ export function useCode(options: UseCodeOptions): UseCodeReturn {
     setMismatchInfo(null);
 
     try {
-      let response = await analyzeCode(code, language, accessToken, controller.signal);
-
-      if (response.status === 401 && accessToken) {
-        const newToken = await tryRefreshToken();
-        if (!newToken) {
-          onUnauthenticated();
-        }
-        response = await analyzeCode(code, language, newToken || null, controller.signal);
-      }
+      const response = await analyzeCode(code, language, controller.signal);
 
       let data: AnalyzeResponse;
       try {
@@ -239,7 +223,7 @@ export function useCode(options: UseCodeOptions): UseCodeReturn {
         setIsAnalyzing(false);
       }
     }
-  }, [code, language, accessToken, tryRefreshToken, onUnauthenticated]);
+  }, [code, language]);
 
   // Switching language or loading a file makes the previous run's output
   // meaningless; leaving it on screen reads as if the new code produced it.

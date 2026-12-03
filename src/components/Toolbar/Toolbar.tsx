@@ -1,8 +1,6 @@
 import { memo } from "react";
 import { PlayIcon, SunIcon, MoonIcon, LanguageIcon, UploadIcon, TrashIcon, FullscreenIcon, CodeIcon } from "../Icons";
 import LanguageSelector from "../Editor/LanguageSelector";
-import UserBadge from "../Auth/UserBadge";
-import type { User } from "../../types";
 
 interface ToolbarProps {
   // Derived boolean, not the code string: passing the whole document would
@@ -13,7 +11,6 @@ interface ToolbarProps {
   darkMode: boolean;
   isFullscreen: boolean;
   isAnalyzing: boolean;
-  user: User | null;
   onRun: () => void;
   onCycleLanguage: () => void;
   onLanguageChange: (lang: string) => void;
@@ -23,8 +20,6 @@ interface ToolbarProps {
   onToggleFullscreen: () => void;
   onClearOutput: () => void;
   onFileUploadClick: () => void;
-  onLoginClick: () => void;
-  onLogout: () => void;
 }
 
 function Toolbar({
@@ -33,7 +28,6 @@ function Toolbar({
   darkMode,
   isFullscreen,
   isAnalyzing,
-  user,
   onRun,
   onCycleLanguage,
   onLanguageChange,
@@ -43,8 +37,6 @@ function Toolbar({
   onToggleFullscreen,
   onClearOutput,
   onFileUploadClick,
-  onLoginClick,
-  onLogout,
 }: ToolbarProps) {
   return (
     <header className="header" role="banner">
@@ -73,11 +65,6 @@ function Toolbar({
         </button>
         <button title="Clear output" onClick={onClearOutput} aria-label="Clear output"><TrashIcon /></button>
         <button title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"} onClick={onToggleFullscreen} aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}><FullscreenIcon exit={isFullscreen} /></button>
-        {user ? (
-          <UserBadge user={user} onLogout={onLogout} />
-        ) : (
-          <button className="auth-login-btn" onClick={onLoginClick} type="button">Sign in</button>
-        )}
       </nav>
     </header>
   );

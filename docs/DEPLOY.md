@@ -244,8 +244,6 @@ Run these once after the first deploy and after every runner image change:
       `/api/v1/health` returns 200 through the Vercel origin.
 - [ ] `flask runner-check` passes Python, Java, C and C++.
 - [ ] `/api/v1/health` reports `sandbox.ok: true` and `ai_mentor_enabled: true`.
-- [ ] Sign in, reload the page, and confirm the session survives.
-- [ ] Sign out, reload, and confirm the session stays signed out.
 - [ ] Open the browser console and confirm no Content-Security-Policy errors.
 - [ ] Theme toggle survives a reload (pre-paint script is not blocked).
 

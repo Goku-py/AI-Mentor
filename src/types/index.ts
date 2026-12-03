@@ -1,14 +1,3 @@
-export interface User {
-  id: number;
-  email: string;
-  role: "student" | "teacher" | "admin";
-}
-
-export interface AuthForm {
-  email: string;
-  password: string;
-}
-
 export interface Issue {
   line?: number;
   severity: "error" | "warning" | "info";
@@ -57,7 +46,6 @@ export interface AnalyzeResponse {
   meta?: AnalyzeMeta;
 }
 
-export type AuthTab = "login" | "register";
 export type AiMentorStatus =
   | "ok"
   | "disabled"
