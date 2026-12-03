@@ -49,6 +49,10 @@ services:
         sync: false
       - key: EXECUTION_RUNNER_SECRET
         sync: false
+      # Hosted fallback when no Docker runner VM is configured. The runner
+      # takes precedence whenever EXECUTION_RUNNER_URL is a real URL.
+      - key: PAIZA_API_URL
+        value: https://api.paiza.io
       # Neon PostgreSQL connection string. Paste the direct (non-pooler) URL
       # from the Neon dashboard, including ?sslmode=require.
       - key: DATABASE_URL

@@ -170,10 +170,15 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST http://$RUNNER_IP:5001/execute 
 
 On **Render** (the API host), not the runner:
 
-```
+```dotenv
 EXECUTION_RUNNER_URL=http://<runner-private-ip>:5001
 EXECUTION_RUNNER_SECRET=<the same generated value>
 ```
+
+If no runner VM is available, set `PAIZA_API_URL=https://api.paiza.io` instead.
+That hosted fallback supports Python, Java, C and C++; a real runner URL takes
+precedence when both are configured. Code sent to the hosted fallback leaves
+your infrastructure, so use the runner for privacy-sensitive deployments.
 
 Use the private IP if the hosts share a private network; otherwise use the
 public IP and rely on the firewall rule from step 5.

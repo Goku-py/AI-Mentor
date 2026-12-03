@@ -18,6 +18,7 @@ import requests.exceptions
 from flask import current_app
 
 from analyzer import errors as _errors
+from analyzer import hosted as _hosted
 from analyzer import mentorship as _mentorship
 
 _logger = logging.getLogger(__name__)
@@ -116,7 +117,10 @@ def _limit_resources_linux() -> None:
 
 def _runner_url() -> str:
     """Base URL of the remote execution runner, or "" when running locally."""
-    return (os.environ.get("EXECUTION_RUNNER_URL") or "").strip()
+    url = (os.environ.get("EXECUTION_RUNNER_URL") or "").strip()
+    if any(token in url.lower() for token in ("<", ">", "%3c", "%3e", "runner-ip")):
+        return ""  # placeholder left in a dashboard
+    return url
 
 
 def execution_is_remote() -> bool:
@@ -125,7 +129,7 @@ def execution_is_remote() -> bool:
     The API host itself has no toolchains, so local tool detection is meaningless
     in that mode — the runner VM runs python/javac/gcc/g++.
     """
-    return bool(_runner_url())
+    return bool(_runner_url() or _hosted.is_configured())
 
 
 def sandbox_runtime_status() -> dict[str, Any]:
@@ -140,6 +144,9 @@ def sandbox_runtime_status() -> dict[str, Any]:
             return remote
         remote["ok"] = True
         return remote
+
+    if _hosted.is_configured():
+        return {"ok": True, "mode": "paiza", "reason": ""}
 
     status = {
         "ok": False,
@@ -354,8 +361,10 @@ def run_in_sandbox(
     Set EXECUTION_RUNNER_URL (and EXECUTION_RUNNER_SECRET) to enable; otherwise the
     local Docker path is used.
     """
-    if execution_is_remote():
+    if _runner_url():
         return _run_via_runner(code, language, image, cmd, timeout)
+    if _hosted.is_configured():
+        return _hosted.run(code, language, timeout)
     return run_in_sandbox_local(code, language, image, cmd, timeout)
 
 
