@@ -9,7 +9,12 @@ This file exists so Gunicorn/Procfile commands stay the same:
 
 import os
 
-from app_pkg import create_app
+from dotenv import load_dotenv
+
+# Load .env before app_pkg.config evaluates its class attributes.
+load_dotenv()
+
+from app_pkg import create_app  # noqa: E402
 
 app = create_app()
 

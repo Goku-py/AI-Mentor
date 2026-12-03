@@ -87,3 +87,4 @@ AUDIT_REPORT_*.md
 .codedev-mcp/
 .headroom/
 .playwright-mcp/
+.neon

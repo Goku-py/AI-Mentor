@@ -1,5 +1,6 @@
 # AI Code Mentor - Automated Setup Script (Windows PowerShell)
-# Run: .\setup.ps1
+# Run from the repository root: .\scripts\setup.ps1
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 
 Write-Host "
  ╔════════════════════════════════════════════════════════════════╗

@@ -13,8 +13,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 try:
     import sentry_sdk
     from sentry_sdk.integrations.flask import FlaskIntegration
@@ -44,8 +42,6 @@ from app_pkg.extensions import (
 )
 from app_pkg.observability import init_observability
 from app_pkg.security.middleware import init_security
-
-load_dotenv()
 
 
 def _redis_storage_uri(db_num: int) -> str | None:

@@ -1,7 +1,8 @@
 #!/bin/bash
 
 # AI Code Mentor - Automated Setup Script (macOS/Linux Bash)
-# Run: bash setup.sh
+# Run from the repository root: bash scripts/setup.sh
+cd "$(dirname "$0")/.." || exit 1
 
 cat << 'EOF'
 

@@ -69,7 +69,13 @@ class BaseConfig:
     JWT_COOKIE_SAMESITE: str = "Lax"
 
     # Database
-    _raw_db_url: str = (os.environ.get("DATABASE_URL") or "sqlite:///app.db").strip()
+    # Neon exposes a pooled DATABASE_URL and a direct DATABASE_URL_UNPOOLED.
+    # This app owns its SQLAlchemy pool, so prefer the direct host.
+    _raw_db_url: str = (
+        os.environ.get("DATABASE_URL_UNPOOLED")
+        or os.environ.get("DATABASE_URL")
+        or "sqlite:///app.db"
+    ).strip()
     # requirements.lock ships psycopg v3, not psycopg2. Force the driver so
     # SQLAlchemy 2.0 does not select its psycopg2 dialect by default.
     SQLALCHEMY_DATABASE_URI: str = _normalize_db_url(_raw_db_url)
