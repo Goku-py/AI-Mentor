@@ -51,6 +51,7 @@ export type AiMentorStatus =
   | "disabled"
   | "quota_exceeded"
   | "bad_response"
+  | "invalid_key"
   | "api_error"
   | "unknown";
 
@@ -88,6 +89,10 @@ export const aiMentorStatusCopy: Record<string, { title: string; body: string }>
   api_error: {
     title: "AI Mentor could not reach its AI provider.",
     body: "The AI service is unreachable right now. Only the compiler and static checks are running.",
+  },
+  invalid_key: {
+    title: "AI Mentor API key is invalid.",
+    body: "The server's Gemini API key was rejected. Only the compiler and static checks are running.",
   },
   quota_exceeded: {
     title: "AI Mentor quota is exhausted.",

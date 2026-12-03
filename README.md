@@ -21,7 +21,7 @@
 | Feature | Notes |
 |---|---|
 | 4 languages | Python, Java, C, C++ |
-| AI hints | NVIDIA Build primary, Google Gemini fallback; quota/outage states surfaced |
+| AI hints | Google Gemini; quota/outage states surfaced |
 | Light/dark mode | Persisted; first paint is pre-resolved to avoid a flash |
 | Syntax highlighting | Prism, loaded per language |
 | Accounts | None; anonymous use with a local draft cache |
@@ -30,8 +30,8 @@
 
 ## Quick start
 
-Requirements: Python 3.11+, Node.js 22+, and an NVIDIA Build API key from
-<https://build.nvidia.com/> (Google Gemini is optional as a fallback).
+Requirements: Python 3.11+, Node.js 22+, and a Google Gemini API key from
+<https://aistudio.google.com/app/apikey>.
 
 ```bash
 git clone https://github.com/Goku-py/AI-Mentor.git
@@ -50,11 +50,7 @@ existing `.env`; copy values manually after pulling config changes.
 Put your key in `.env`:
 
 ```dotenv
-NVIDIA_API_KEY=nvapi-your_key_here
-NVIDIA_MODEL=minimaxai/minimax-m3.1-flash
-
-# Optional fallback:
-GEMINI_API_KEY=
+GEMINI_API_KEY=your_key_here
 GEMINI_MODEL=gemini-2.5-flash
 ```
 
@@ -106,7 +102,7 @@ app_pkg/                   Application factory, config, blueprints, security
 analyzer/                  Static checks, sandbox execution, error parsing
   core.py                  Execution orchestration (Docker / host / runner)
   errors.py                Python error explanations
-  mentorship.py            NVIDIA/Gemini prompt, quota, cache
+  mentorship.py            Gemini prompt, quota, cache
   metrics.py               In-process counters (shared with the runner)
 models_pkg/                User and AuditLog models
 migrations/                Alembic revisions
@@ -146,8 +142,7 @@ The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 1. `vercel.json` proxies `/api/*` to the Render backend URL. If that URL
    changes, update the proxy destination and CSP `connect-src` there.
 2. Set `SECRET_KEY`, `JWT_SECRET_KEY`, `WTF_CSRF_SECRET_KEY`,
-   `ALLOWED_ORIGINS`, `DATABASE_URL`, `NVIDIA_API_KEY`, optional `GEMINI_API_KEY`,
-   and `REDIS_URL` on Render.
+   `ALLOWED_ORIGINS`, `DATABASE_URL`, `GEMINI_API_KEY`, and `REDIS_URL` on Render.
 3. Set `EXECUTION_RUNNER_URL` and `EXECUTION_RUNNER_SECRET` on Render; the runner
    refuses to start without the secret.
 4. Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the runner VM, firewall, and
@@ -165,7 +160,7 @@ The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 | Blank page / connection refused | Is `npm run dev:full` still running? |
 | "Sandbox unavailable" | Start Docker, or set `HOST_EXECUTION_ENABLED=1` for local dev only |
 | Java/C/C++ says tool missing | Install the compiler or use the runner VM |
-| No AI hint | `NVIDIA_API_KEY` is set with no extra spaces; check `/api/v1/debug/gemini-status` in development |
+| No AI hint | `GEMINI_API_KEY` is set with no extra spaces; check `/api/v1/debug/gemini-status` in development |
 | Session lost after reload | Refresh cookies require the `/auth/refresh` route and matching CSRF cookie; do not block cookies in the browser |
 | 502 from the API | The Render service is asleep, or the backend URL in `vercel.json` is stale |
 

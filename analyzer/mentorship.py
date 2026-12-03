@@ -25,42 +25,6 @@ def _get_valid_gemini_api_key() -> str | None:
         return None
     return api_key
 
-NVIDIA_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_DEFAULT_MODEL = "minimaxai/minimax-m3.1-flash"
-
-_NVIDIA_PLACEHOLDER_API_KEYS = frozenset({
-    "YOUR_API_KEY_HERE",
-    "YOUR_NVIDIA_API_KEY",
-    "nvapi-YOUR_API_KEY_HERE",
-})
-
-
-def _get_valid_nvidia_api_key() -> str | None:
-    api_key = (os.environ.get("NVIDIA_API_KEY") or "").strip()
-    api_key = api_key.strip("\"'").strip()
-    if not api_key or api_key in _NVIDIA_PLACEHOLDER_API_KEYS:
-        return None
-    return api_key
-
-
-def _extract_nvidia_text(response_json: dict[str, Any]) -> str | None:
-    if not isinstance(response_json, dict):
-        return None
-    choices = response_json.get("choices")
-    if not isinstance(choices, list) or not choices:
-        return None
-    first = choices[0]
-    if not isinstance(first, dict):
-        return None
-    message = first.get("message")
-    if not isinstance(message, dict):
-        return None
-    content = message.get("content")
-    if isinstance(content, str) and content.strip():
-        return content.strip()
-    return None
-
-
 def _extract_gemini_text(response_json: dict[str, Any]) -> str | None:
     candidates = response_json.get("candidates")
     if not isinstance(candidates, list):
@@ -91,6 +55,12 @@ def _map_gemini_http_error(status_code: int, body_text: str, error_message: str)
         or "is disabled" in haystack
     ):
         return "AI_MENTOR_API_DISABLED"
+    if status_code in {400, 401} and (
+        "api key not valid" in haystack
+        or "invalid api key" in haystack
+        or "api key expired" in haystack
+    ):
+        return "AI_MENTOR_INVALID_KEY"
     if status_code == 429 or "quota" in haystack or "rate limit" in haystack:
         return "AI_MENTOR_QUOTA_EXCEEDED"
     return "AI_MENTOR_API_ERROR"
@@ -104,6 +74,8 @@ def _ai_mentor_status_from_feedback(feedback: str) -> str:
         return "quota_exceeded"
     if feedback == "AI_MENTOR_BAD_RESPONSE":
         return "bad_response"
+    if feedback == "AI_MENTOR_INVALID_KEY":
+        return "invalid_key"
     if feedback == "AI_MENTOR_API_ERROR":
         return "api_error"
     if feedback.startswith("AI_MENTOR_"):
@@ -244,64 +216,6 @@ def _ai_cache_key(code: str, language: str, error_context: str) -> str:
     return hashlib.sha256(key_str.encode("utf-8")).hexdigest()
 
 
-async def _get_nvidia_mentorship(prompt: str, cache_key: str) -> str:
-    """Ask NVIDIA Build (OpenAI-compatible) for a hint; returns text or a stable error code."""
-    api_key = _get_valid_nvidia_api_key()
-    if not api_key:
-        return "AI_MENTOR_DISABLED"
-    base_url = (os.environ.get("NVIDIA_BASE_URL") or "").strip().rstrip("/")
-    if not base_url:
-        base_url = NVIDIA_DEFAULT_BASE_URL
-    model = (os.environ.get("NVIDIA_MODEL") or "").strip() or NVIDIA_DEFAULT_MODEL
-    models = list(dict.fromkeys((model, NVIDIA_DEFAULT_MODEL)))
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-            for candidate in models:
-                payload = {
-                    "model": candidate,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.2,
-                    # Reasoning models can spend most of the budget before
-                    # emitting content; 500 was leaving empty answers.
-                    "max_tokens": 1200,
-                }
-                for attempt in range(3):
-                    response = await client.post(
-                        f"{base_url}/chat/completions", json=payload, headers=headers,
-                    )
-                    if response.status_code != 429 or attempt == 2:
-                        break
-                    _logger.warning("NVIDIA rate limited (429); retrying")
-                    await asyncio.sleep(2**attempt)
-                if response.status_code not in {404, 410} or candidate == models[-1]:
-                    break
-                _logger.warning("NVIDIA model unavailable (%s); trying default", candidate)
-    except httpx.RequestError:
-        _logger.exception("NVIDIA network error")
-        return "AI_MENTOR_API_ERROR"
-    if response.status_code == 429:
-        _logger.warning("NVIDIA rate limited (429)")
-        return "AI_MENTOR_QUOTA_EXCEEDED"
-    if response.status_code < 200 or response.status_code >= 300:
-        _logger.error("NVIDIA unexpected status: %s", response.status_code)
-        return "AI_MENTOR_API_ERROR"
-    try:
-        parsed = json.loads(response.text)
-    except json.JSONDecodeError:
-        preview = response.text[:180].replace("\n", " ")
-        _logger.exception("NVIDIA JSON decode failed. body_preview=%s", preview)
-        return "AI_MENTOR_BAD_RESPONSE"
-    feedback_text = _extract_nvidia_text(parsed)
-    if not feedback_text:
-        return "AI_MENTOR_BAD_RESPONSE"
-    _cache_mentorship(cache_key, feedback_text)
-    return feedback_text
-
-
 async def _get_gemini_mentorship(prompt: str, cache_key: str, api_key: str) -> str:
     """Ask Gemini for a hint; returns text or a stable error code."""
     gemini_model = (os.environ.get("GEMINI_MODEL") or "").strip()
@@ -389,12 +303,11 @@ async def _get_ai_mentorship(
     execution: dict,
     issues: list[dict],
 ) -> str:
-    # Provider order: NVIDIA Build first, Gemini as fallback.
+    # Gemini is the sole AI provider.
     if _check_ai_quota():
         return "AI_MENTOR_QUOTA_EXCEEDED"
-    nvidia_key = _get_valid_nvidia_api_key()
     gemini_key = _get_valid_gemini_api_key()
-    if not nvidia_key and not gemini_key:
+    if not gemini_key:
         return "AI_MENTOR_DISABLED"
     try:
         error_context, all_errors = _build_error_context(execution, issues)
@@ -405,27 +318,8 @@ async def _get_ai_mentorship(
                 _AI_MENTOR_CACHE[cache_key] = res
                 return res
             prompt = _build_mentor_prompt(code, language, error_context)
-            # One quota increment per logical call, whichever providers are tried.
             _increment_ai_quota()
-            nvidia_error = None
-            if nvidia_key:
-                nvidia_result = await _get_nvidia_mentorship(prompt, cache_key)
-                if not nvidia_result.startswith("AI_MENTOR_"):
-                    return nvidia_result
-                nvidia_error = nvidia_result
-                if not gemini_key:
-                    return nvidia_error
-            gemini_result = await _get_gemini_mentorship(prompt, cache_key, gemini_key)
-            if not gemini_result.startswith("AI_MENTOR_"):
-                return gemini_result
-            if nvidia_error is None:
-                # Gemini-only deployment: keep its own mapped failure code.
-                return gemini_result
-            if nvidia_error in {"AI_MENTOR_QUOTA_EXCEEDED", "AI_MENTOR_BAD_RESPONSE"}:
-                return nvidia_error
-            if gemini_result == "AI_MENTOR_QUOTA_EXCEEDED":
-                return gemini_result
-            return "AI_MENTOR_API_ERROR"
+            return await _get_gemini_mentorship(prompt, cache_key, gemini_key)
     except Exception as exc:
         _logger.exception("Unexpected AI mentor error type=%s", type(exc).__name__)
         return "AI_MENTOR_API_ERROR"

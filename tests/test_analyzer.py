@@ -679,7 +679,6 @@ class TestAiMentorCache:
     async def test_identical_request_is_served_from_cache(self, monkeypatch):
         """End-to-end: a repeat of the same code+language+context makes no second API call."""
         mentorship = analyzer.mentorship
-        monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
         monkeypatch.setattr(mentorship, "_check_ai_quota", lambda: False)
         monkeypatch.setattr(mentorship, "_get_valid_gemini_api_key", lambda: "test-key")
         monkeypatch.setattr(mentorship, "_increment_ai_quota", lambda: None)
