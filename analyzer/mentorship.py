@@ -253,26 +253,31 @@ async def _get_nvidia_mentorship(prompt: str, cache_key: str) -> str:
     if not base_url:
         base_url = NVIDIA_DEFAULT_BASE_URL
     model = (os.environ.get("NVIDIA_MODEL") or "").strip() or NVIDIA_DEFAULT_MODEL
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.2,
-        "max_tokens": 500,
-    }
+    models = list(dict.fromkeys((model, NVIDIA_DEFAULT_MODEL)))
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-            for attempt in range(3):
-                response = await client.post(
-                    f"{base_url}/chat/completions", json=payload, headers=headers,
-                )
-                if response.status_code != 429 or attempt == 2:
+            for candidate in models:
+                payload = {
+                    "model": candidate,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.2,
+                    "max_tokens": 500,
+                }
+                for attempt in range(3):
+                    response = await client.post(
+                        f"{base_url}/chat/completions", json=payload, headers=headers,
+                    )
+                    if response.status_code != 429 or attempt == 2:
+                        break
+                    _logger.warning("NVIDIA rate limited (429); retrying")
+                    await asyncio.sleep(2**attempt)
+                if response.status_code not in {404, 410} or candidate == models[-1]:
                     break
-                _logger.warning("NVIDIA rate limited (429); retrying")
-                await asyncio.sleep(2**attempt)
+                _logger.warning("NVIDIA model unavailable (%s); trying default", candidate)
     except httpx.RequestError:
         _logger.exception("NVIDIA network error")
         return "AI_MENTOR_API_ERROR"

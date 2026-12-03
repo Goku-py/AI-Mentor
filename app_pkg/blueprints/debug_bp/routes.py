@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import httpx
 from flask import Blueprint, jsonify
 
 from analyzer import sandbox_runtime_status
@@ -171,6 +172,56 @@ def debug_gemini_status():  # noqa: C901, PLR0911, PLR0912
                 "resolution": "Check server logs.",
             }
         ), 200
+
+
+@debug_bp.route("/debug/nvidia-status", methods=["GET"])
+@limiter.limit("3 per minute; 20 per day")
+def debug_nvidia_status():
+    api_key = (os.environ.get("NVIDIA_API_KEY") or "").strip().strip("\"'").strip()
+    if not api_key:
+        return jsonify(
+            {"status": "key_missing", "message": "NVIDIA_API_KEY is not configured."}
+        ), 200
+    model = (os.environ.get("NVIDIA_MODEL") or "").strip() or "minimaxai/minimax-m3.1-flash"
+    base_url = (os.environ.get("NVIDIA_BASE_URL") or "").strip().rstrip("/")
+    if not base_url:
+        base_url = "https://integrate.api.nvidia.com/v1"
+    try:
+        response = httpx.post(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": "Say test only."}],
+                "temperature": 0.2,
+                "max_tokens": 20,
+            },
+            timeout=15,
+        )
+    except httpx.RequestError as exc:
+        return jsonify(
+            {"status": "network_error", "message": type(exc).__name__, "model": model}
+        ), 200
+
+    result = {"model": model}
+    if response.status_code == 200:  # noqa: PLR2004
+        try:
+            body = response.json()
+            content = body.get("choices", [{}])[0].get("message", {}).get("content")
+        except (ValueError, AttributeError, IndexError):
+            content = None
+        result["status"] = "enabled" if content else "bad_response"
+    elif response.status_code in {401, 403}:
+        result["status"] = "invalid_key"
+    elif response.status_code in {404, 410}:
+        result["status"] = "model_unavailable"
+    elif response.status_code == 429:  # noqa: PLR2004
+        result["status"] = "quota_exceeded"
+    else:
+        result["status"] = "api_error"
+    if result["status"] != "enabled":
+        result["message"] = f"HTTP {response.status_code}"
+    return jsonify(result), 200
 
 
 @debug_bp.route("/debug/sandbox-status", methods=["GET"])

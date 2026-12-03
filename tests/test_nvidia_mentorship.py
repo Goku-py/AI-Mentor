@@ -126,6 +126,20 @@ async def test_configured_base_url_and_model_are_used(monkeypatch, quota):
 
 
 @pytest.mark.asyncio
+async def test_retired_nvidia_model_falls_back_to_default(monkeypatch, quota):
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
+    monkeypatch.setenv("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct")
+    client = _use_client(
+        monkeypatch,
+        [_FakeResponse(status_code=410, body={}), _FakeResponse(body=NVIDIA_OK)],
+    )
+
+    assert await _mentor() == "Line 1 divides by zero."
+    assert client.calls[0]["json"]["model"] == "meta/llama-3.3-70b-instruct"
+    assert client.calls[1]["json"]["model"] == "minimaxai/minimax-m3.1-flash"
+
+
+@pytest.mark.asyncio
 async def test_nvidia_api_error_falls_back_to_gemini(monkeypatch, quota):
     monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
