@@ -122,6 +122,7 @@ export default function EditorPane({
             style={{
               fontFamily: "var(--font-mono)",
               fontSize: fontSize,
+              lineHeight: 1.6,
               minHeight: "100%",
               whiteSpace: "pre",
             }}

@@ -265,9 +265,14 @@ async def _get_nvidia_mentorship(prompt: str, cache_key: str) -> str:
     }
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-            response = await client.post(
-                f"{base_url}/chat/completions", json=payload, headers=headers,
-            )
+            for attempt in range(3):
+                response = await client.post(
+                    f"{base_url}/chat/completions", json=payload, headers=headers,
+                )
+                if response.status_code != 429 or attempt == 2:
+                    break
+                _logger.warning("NVIDIA rate limited (429); retrying")
+                await asyncio.sleep(2**attempt)
     except httpx.RequestError:
         _logger.exception("NVIDIA network error")
         return "AI_MENTOR_API_ERROR"
@@ -409,11 +414,10 @@ async def _get_ai_mentorship(
             if nvidia_error is None:
                 # Gemini-only deployment: keep its own mapped failure code.
                 return gemini_result
-            if (
-                nvidia_error == "AI_MENTOR_QUOTA_EXCEEDED"
-                and gemini_result == "AI_MENTOR_QUOTA_EXCEEDED"
-            ):
-                return "AI_MENTOR_QUOTA_EXCEEDED"
+            if nvidia_error == "AI_MENTOR_QUOTA_EXCEEDED":
+                return nvidia_error
+            if gemini_result == "AI_MENTOR_QUOTA_EXCEEDED":
+                return gemini_result
             return "AI_MENTOR_API_ERROR"
     except Exception as exc:
         _logger.exception("Unexpected AI mentor error type=%s", type(exc).__name__)
