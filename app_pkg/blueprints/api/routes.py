@@ -137,7 +137,14 @@ def health():
             "mode": sandbox_status.get("mode"),
         },
         "available_tools": AVAILABLE_TOOLS,
-        "ai_mentor_enabled": bool(os.environ.get("GEMINI_API_KEY")),
+        "ai_mentor_enabled": bool(
+            os.environ.get("NVIDIA_API_KEY") or os.environ.get("GEMINI_API_KEY")
+        ),
+        "ai_providers": {
+            "nvidia": bool((os.environ.get("NVIDIA_API_KEY") or "").strip()),
+            "gemini": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
+        },
+        "ai_model": (os.environ.get("NVIDIA_MODEL") or "minimaxai/minimax-m3.1-flash"),
     }
     return jsonify(payload)
 
