@@ -66,6 +66,10 @@ class BaseConfig:
         if _raw_db_url.startswith("postgres://")
         else _raw_db_url
     )
+    # requirements.lock ships psycopg v3, not psycopg2. Force the driver so
+    # SQLAlchemy 2.0 does not select its psycopg2 dialect by default.
+    if SQLALCHEMY_DATABASE_URI.startswith("postgresql://"):
+        SQLALCHEMY_DATABASE_URI = "postgresql+psycopg://" + SQLALCHEMY_DATABASE_URI[len("postgresql://") :]
     if "sqlite" not in _raw_db_url and "sslmode" not in _raw_db_url:
         # Managed Postgres needs TLS; localhost/CI Postgres does not.
         _db_host = (urlparse(SQLALCHEMY_DATABASE_URI).hostname or "").lower()

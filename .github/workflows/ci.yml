@@ -113,7 +113,8 @@ jobs:
 
   test-e2e:
     name: E2E (Playwright)
-    runs-on: ubuntu-latest
+    # ubuntu-latest is 26.04, which Playwright 1.59 cannot install Chromium for.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     env:
