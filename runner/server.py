@@ -27,7 +27,7 @@ def _secret() -> str:
     return os.environ.get("EXECUTION_RUNNER_SECRET") or ""
 
 
-def create_runner_app() -> Flask:
+def create_runner_app() -> Flask:  # noqa: C901 - one small branch per validation rule
     app = Flask(__name__)
 
     if not _secret():
@@ -37,7 +37,13 @@ def create_runner_app() -> Flask:
 
     @app.get("/healthz")
     def healthz() -> tuple:
-        return jsonify(sandbox_runtime_status()), 200
+        status = sandbox_runtime_status()
+        ok = bool(status.get("ok"))
+        # Do not expose socket paths/TLS details to unauthenticated callers.
+        payload = {"ok": ok, "mode": status.get("mode")}
+        if not ok:
+            payload["reason"] = "sandbox runtime unavailable"
+        return jsonify(payload), (200 if ok else 503)
 
     @app.post("/execute")
     def execute() -> tuple:  # noqa: PLR0911 - each branch is a distinct validation failure

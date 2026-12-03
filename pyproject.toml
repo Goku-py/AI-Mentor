@@ -24,6 +24,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "PLR", "ARG"]
+"scripts/*" = ["INP001", "S", "PLR", "TRY003", "E501", "FBT", "ISC004"]
 "migrations/*" = ["ALL"]
 "cli.py" = ["T201"]
 "analyzer/*" = ["C901", "PLR0911", "PLR0912", "PLR0915", "SLF001", "ARG001", "PLW0603", "PLR2004", "PTH118", "PLC0415"]

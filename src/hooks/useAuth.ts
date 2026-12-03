@@ -5,8 +5,8 @@ import {
   authFetch,
   tryRefreshToken as apiTryRefresh,
   fetchUser,
+  hasRefreshSession,
   logout as apiLogout,
-  sessionRestore,
 } from "../services/api";
 
 // ponytail: mutex so concurrent 401s share one in-flight refresh call.
@@ -47,20 +47,6 @@ export function useAuth(): UseAuthReturn {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    sessionRestore(controller.signal)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r)))
-      .then(async (data: { access_token: string }) => {
-        setAccessToken(data.access_token);
-        const u = await fetchUser(data.access_token);
-        if (u) setUser(u);
-      })
-      .catch(() => { /* No valid session */ });
-
-    return () => controller.abort();
-  }, []);
-
   const tryRefreshToken = useCallback(async (): Promise<string | null> => {
     if (_refreshPromise) return _refreshPromise;
     _refreshPromise = apiTryRefresh()
@@ -75,6 +61,24 @@ export function useAuth(): UseAuthReturn {
       });
     return _refreshPromise;
   }, []);
+
+  // Session restore goes through the same mutex as 401 retries: StrictMode
+  // runs this effect twice, and two concurrent refreshes would rotate the
+  // cookie twice and make the second call race a revoked token.
+  useEffect(() => {
+    // Anonymous visitors have no refresh cookie; skip the request entirely
+    // instead of burning the refresh rate limit on a guaranteed 401.
+    if (!hasRefreshSession()) return;
+    let cancelled = false;
+    tryRefreshToken()
+      .then(async (token) => {
+        if (!token || cancelled) return;
+        const u = await fetchUser(token);
+        if (!cancelled && u) setUser(u);
+      })
+      .catch(() => { /* No valid session */ });
+    return () => { cancelled = true; };
+  }, [tryRefreshToken]);
 
   const handleUnauthenticated = useCallback(() => {
     setUser(null);
@@ -121,7 +125,11 @@ export function useAuth(): UseAuthReturn {
       setAuthLoading(true);
       try {
         const path = authTab === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
-        const result = await authFetch(path, authForm, csrfToken);
+        // CSRF tokens expire after an hour. Refresh one per submit so a tab
+        // left open past the window does not fail with a confusing 400.
+        const freshToken = await fetchCsrfToken();
+        if (freshToken) setCsrfToken(freshToken);
+        const result = await authFetch(path, authForm, freshToken || csrfToken);
         if (!result.ok) {
           setAuthError((result.data?.error as string) || "Something went wrong. Please try again.");
           return;

@@ -75,12 +75,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    services:
-      docker:
-        image: docker:27-dind
-        options: --privileged
-        ports:
-          - 2375:2375
     steps:
       - uses: actions/checkout@v4
 
@@ -93,38 +87,39 @@ jobs:
       - name: Install Python deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.lock
-          pip install pip-audit
+          pip install -r requirements.lock -r requirements-dev.txt
 
       - name: pip audit
         run: pip-audit -r requirements.txt
 
+      - name: Build runner image
+        run: docker build -f runner/Dockerfile -t ai-mentor-runner .
+
       - name: Pre-pull sandbox Docker images (pinned by SHA256)
         run: |
-          docker pull python:3.11-slim@sha256:b5d546c4bec684141f6eeb38593911c1ef56ca14f481a14c8a45c89c822a2857
-          docker pull node:18-slim@sha256:ddb3a1b4a81ee454c147b0e9f87baa9eee8468c11ed5fca1c33204f73d48f1ef
-          docker pull gcc:12@sha256:2f73c112972f5cb109ef3d5281cd64be78576e3cc97b662cd156694a85ae1284
-          docker pull openjdk:17-slim@sha256:d78b76268a76f7f4d872faf78fdfff71e207cfd474f960572c3ab146e2640506
+          docker pull python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+          docker pull gcc:12@sha256:3d8481d1f6831bdc43e7973c00b6af00298ec2de392f10ae879e652f185e956f
+          docker pull eclipse-temurin:17-jdk@sha256:0a05b81b23c4695bbf6bfcd057feb642db27709891e77b97eedfd564800b4ffe
           # Tag them with short names so sandbox code can still reference them
-          docker tag python:3.11-slim@sha256:b5d546c4bec684141f6eeb38593911c1ef56ca14f481a14c8a45c89c822a2857 python:3.11-slim
-          docker tag node:18-slim@sha256:ddb3a1b4a81ee454c147b0e9f87baa9eee8468c11ed5fca1c33204f73d48f1ef node:18-slim
-          docker tag gcc:12@sha256:2f73c112972f5cb109ef3d5281cd64be78576e3cc97b662cd156694a85ae1284 gcc:12
-          docker tag openjdk:17-slim@sha256:d78b76268a76f7f4d872faf78fdfff71e207cfd474f960572c3ab146e2640506 openjdk:17-slim
-        env:
-          DOCKER_HOST: tcp://localhost:2375
+          docker tag python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 python:3.11-slim
+          docker tag gcc:12@sha256:3d8481d1f6831bdc43e7973c00b6af00298ec2de392f10ae879e652f185e956f gcc:12
+          docker tag eclipse-temurin:17-jdk@sha256:0a05b81b23c4695bbf6bfcd057feb642db27709891e77b97eedfd564800b4ffe eclipse-temurin:17-jdk
 
       - name: Run pytest (with live Docker sandbox)
         # pytest.ini addopts carry --cov + the .coveragerc fail_under gate, so
-        # this step also enforces the coverage floor.
+        # this step also enforces the coverage floor. GitHub's ubuntu runner
+        # already provides a local Docker daemon sharing /tmp with the job.
         run: python -m pytest -v
-        env:
-          DOCKER_HOST: tcp://localhost:2375
 
   test-e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      # CI executes only repo-owned snippets; skip the Docker sandbox here so
+      # the real-backend spec can run without pre-pulling multi-hundred-MB images.
+      HOST_EXECUTION_ENABLED: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -137,13 +132,6 @@ jobs:
       # playwright.config.ts boots the Flask API via its `webServer` command.
       # There is no .venv on a GitHub runner, so the deps go onto the runner's
       # system interpreter instead.
-      #
-      # BLOCKER — playwright.config.ts (not this file's scope) currently hardcodes
-      # a Windows-only launcher: `.venv\Scripts\python.exe app.py`. On the Linux
-      # runner bash strips the backslashes and resolves that to
-      # `.venvScriptspython.exe`, which does not exist, so this job WILL fail
-      # until that command is made cross-platform (e.g. `python app.py`, or
-      # `${PYTHON:-python} app.py`).
       - name: Install Python deps
         run: |
           python -m pip install --upgrade pip

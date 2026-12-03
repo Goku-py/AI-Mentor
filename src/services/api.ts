@@ -52,8 +52,14 @@ function getCookie(name: string): string | null {
 
 // ponytail: read-only cookie lookup, zero extra requests (cookie set by
 // set_refresh_cookies at login/register; cleared at logout).
-export function getRefreshCsrfToken(): string | null {
+function getRefreshCsrfToken(): string | null {
   return getCookie("csrf_refresh_token");
+}
+
+/** True when a refresh session cookie was issued. The refresh token itself is
+ * HttpOnly, but its CSRF companion is readable and is set at the same time. */
+export function hasRefreshSession(): boolean {
+  return getRefreshCsrfToken() !== null;
 }
 
 function refreshCsrfHeaders(): Record<string, string> {
@@ -116,14 +122,5 @@ export async function analyzeCode(
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
     body: JSON.stringify({ code, language }),
-  });
-}
-
-export function sessionRestore(signal?: AbortSignal): Promise<Response> {
-  return fetch(`${API_BASE}/api/v1/auth/refresh`, {
-    method: "POST",
-    signal,
-    credentials: "include",
-    headers: { ...refreshCsrfHeaders() },
   });
 }

@@ -4,198 +4,170 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![Flask](https://img.shields.io/badge/Flask-3.x-000000?style=for-the-badge&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 [![Gemini](https://img.shields.io/badge/Google%20Gemini-AI%20Powered-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
-[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-ai--mentor--three--cyan.vercel.app-brightgreen?style=for-the-badge)](https://ai-mentor-tech.vercel.app)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-ai--mentor--tech.vercel.app-brightgreen?style=for-the-badge)](https://ai-mentor-tech.vercel.app)
 
-> **AI Code Mentor** is a coding practice tool for students. You write code, run it, and if something goes wrong â€” the AI explains *what* went wrong and gives you a **hint** to fix it yourself. It never just hands you the answer.
+> AI Code Mentor is a coding practice tool for students. Write code, run it, and
+> when something goes wrong the AI explains *what* went wrong and gives you a
+> hint to fix it yourself. It does not hand you the answer.
 
-<img width="1919" height="995" alt="image" src="https://github.com/user-attachments/assets/27f1a775-bc57-4d80-9479-45dcc33a6f25" />
+## What it does
 
+1. Runs your code in Python, Java, C, or C++.
+2. Reads the compiler/runtime output, including logic mistakes that still run.
+3. Gives a short explanation and one hint pointing at the failing line.
 
----
+## Features
 
-## ðŸ¤” What does it do?
-
-Imagine you're learning to code and your program crashes. Instead of staring at a confusing error message, AI Code Mentor:
-
-1. **Runs your code** in the language you chose (Python, JavaScript, Java, C, or C++)
-2. **Reads the output** â€” whether it crashed, printed the wrong result, or had a logic mistake
-3. **Gives you a one-sentence explanation** of what went wrong
-4. **Gives you one hint** pointing to the exact line â€” not the solution, just enough to get you thinking
-
-It's like having a tutor sitting next to you who refuses to do your homework for you. ðŸ˜„
-
----
-
-## âœ¨ What can you do with it?
-
-| | |
+| Feature | Notes |
 |---|---|
-| ðŸŒ **5 languages** | Write and run Python, JavaScript, Java, C, or C++ â€” all in the browser |
-| ðŸ¤– **AI hints** | Google's AI reads your code and tells you what's wrong, without spoiling the fix |
-| ðŸ’¡ **Catches hidden mistakes** | Even if your code *runs* but gives the wrong answer, the AI notices |
-| ðŸŒ™ **Light & dark mode** | Switch themes with one click |
-| ðŸŽ¨ **Color-coded editor** | Code automatically gets colored by language so it's easier to read |
-| ðŸ” **User accounts** | Sign in with email + password to save your progress |
-| ðŸ›¡ï¸ **Safe execution** | Code runs in an isolated Docker container with no network, no host filesystem, and all capabilities dropped |
+| 4 languages | Python, Java, C, C++ |
+| AI hints | NVIDIA Build primary, Google Gemini fallback; quota/outage states surfaced |
+| Light/dark mode | Persisted; first paint is pre-resolved to avoid a flash |
+| Syntax highlighting | Prism, loaded per language |
+| Accounts | Email/password registration and login, JWT access + rotating refresh cookie |
+| Safe execution | Docker sandbox on a dedicated runner; host fallback is dev-only |
+| Accessibility | Skip link, keyboard tab trap, focus return, live regions, reduced motion |
 
----
+## Quick start
 
-## ðŸš€ How to run it on your computer
+Requirements: Python 3.11+, Node.js 22+, and an NVIDIA Build API key from
+<https://build.nvidia.com/> (Google Gemini is optional as a fallback).
 
-You'll need two free tools installed first:
-- **Python** â€” download from https://www.python.org/ (3.11 or newer; CI and the deployed backend both run 3.11)
-- **Node.js** â€” download from https://nodejs.org/ (pick the "LTS" version)
-
-You'll also need a **free AI key** from Google:
-- Go to https://aistudio.google.com/app/apikey â†’ click **"Create API key"** â†’ copy it
-
-Then open a terminal and run these commands:
-
-**Step 1 â€” Download the project**
 ```bash
 git clone https://github.com/Goku-py/AI-Mentor.git
 cd AI-Mentor
-```
-
-**Step 2 â€” Add your AI key**
-```bash
-copy .env.example .env
-```
-Open the `.env` file that was just created, find the line that says `GEMINI_API_KEY=`, and paste your key after the `=`.
-
-**Step 3 â€” Install dependencies**
-```bash
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+# Windows: .\.venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
 npm install
+copy .env.example .env      # macOS/Linux: cp .env.example .env
 ```
 
-**Step 4 â€” Start everything with one command**
+`.env` is local and gitignored. Editing `.env.example` does **not** update an
+existing `.env`; copy values manually after pulling config changes.
+
+Put your key in `.env`:
+
+```dotenv
+NVIDIA_API_KEY=nvapi-your_key_here
+NVIDIA_MODEL=minimaxai/minimax-m3.1-flash
+
+# Optional fallback:
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-2.5-flash
+```
+
+Create the database, then start both processes:
+
 ```bash
+.venv\Scripts\python.exe -m flask db upgrade   # macOS/Linux: .venv/bin/python -m flask db upgrade
 npm run dev:full
 ```
 
-**Step 5 â€” Open it in your browser**
+Open <http://localhost:5173>. `dev:full` also runs `flask db upgrade`, so a
+fresh clone does not need a manual migration step.
+
+### Code execution locally
+
+- If Docker is installed and running, each run happens in a pinned, networkless
+  container.
+- If Docker is unavailable, Python can run on the host **only in development**,
+  with `HOST_EXECUTION_ENABLED=1`. That fallback strips secrets
+  from the environment and applies resource limits, but it has no network or
+  filesystem isolation. Never enable it in production.
+- Java and C/C++ need their compilers installed on the host when Docker is not
+  used.
+
+## Architecture
+
 ```
-http://localhost:5173
+Browser ──HTTPS──> Vercel (static SPA) ──/api/*──> Render (Flask API)
+                                                     │ shared secret
+                                                     ▼
+                                           Runner VM (Docker sandbox)
 ```
 
-Select a language, type some code, and click **Run**. That's it!
+- **Frontend:** React + TypeScript + Vite.
+- **API:** Flask, SQLAlchemy, Flask-JWT-Extended, Flask-Limiter, Flask-Talisman.
+- **Database:** SQLite locally, PostgreSQL in production.
+- **Execution:** `runner/server.py` owns Docker; the API never runs untrusted
+  code directly in production.
 
-> [!NOTE]
-> Want to run Java or C/C++ as well? You'll need to install a Java or C compiler separately â€” but Python and JavaScript work right away without anything extra.
+## Project layout
 
-> [!TIP]
-> On Windows, if you see a red error about "execution policy" in the terminal, run this once and try again:
-> `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`
+```
+app.py                     Flask entry point (gunicorn app:app)
+app_pkg/                   Application factory, config, blueprints, security
+  blueprints/api/          /health /tools /metrics /analyze
+  blueprints/auth/         register, login, refresh, logout, me
+  blueprints/static_files/ SPA serving and legacy redirects
+  security/                bot filter, abuse patterns, rate-limit handler
+analyzer/                  Static checks, sandbox execution, error parsing
+  core.py                  Execution orchestration (Docker / host / runner)
+  errors.py                Python error explanations
+  mentorship.py            NVIDIA/Gemini prompt, quota, cache
+  metrics.py               In-process counters (shared with the runner)
+models_pkg/                User and AuditLog models
+migrations/                Alembic revisions
+runner/                    Docker execution host (separate deployment)
+src/                       React app (components, hooks, services, types)
+public/                    Static assets, manifest, pre-paint theme script
+tests/                     pytest suite
+  e2e/                     Playwright specs (mocked + real backend)
+docs/                      Deployment and API contract
+  DEPLOY.md
+  api-contract/            OpenAPI description
+scripts/                   Preflight, verify-all, smoke, fake runner
+```
 
----
+## Tests and checks
 
-## ðŸ”¥ Something not working?
+See [docs/LOCAL_VERIFICATION.md](docs/LOCAL_VERIFICATION.md) for the one-command
+local suite and the post-reboot Docker step.
 
-| What you see | What to try |
+
+```bash
+.venv\Scripts\python.exe -m pytest        # backend + coverage gate
+npm run typecheck                          # tsc --noEmit
+npm run lint                               # ESLint
+.venv\Scripts\python.exe -m ruff check .   # Python lint (requirements-dev.txt)
+npx playwright install chromium            # one-time browser download
+npm run test:e2e
+```
+
+The Playwright suite boots Flask and Vite automatically. For the real-backend
+spec locally, set `HOST_EXECUTION_ENABLED=1` if Docker is unavailable.
+
+## Deployment
+
+The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
+
+1. Set `API_BACKEND_ORIGIN` in Vercel so `/api/*` proxied requests resolve.
+2. Set `SECRET_KEY`, `JWT_SECRET_KEY`, `WTF_CSRF_SECRET_KEY`,
+   `ALLOWED_ORIGINS`, `DATABASE_URL`, `NVIDIA_API_KEY`, optional `GEMINI_API_KEY`,
+   and `REDIS_URL` on Render.
+3. Set `EXECUTION_RUNNER_URL` and `EXECUTION_RUNNER_SECRET` on Render; the runner
+   refuses to start without the secret.
+4. Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the runner VM, firewall, and
+   pre-pull steps.
+5. On the API host, run `flask runner-check` to execute one snippet in each of
+   the four languages through the runner before declaring the deployment healthy.
+
+`Dockerfile` can also serve the built SPA and API from one container; the
+`flask db upgrade && gunicorn` command runs migrations at startup.
+
+## Troubleshooting
+
+| Symptom | Check |
 |---|---|
-| "Connection refused" or blank page | Make sure `npm run dev:full` is still running in your terminal |
-| `pip install` gives an error | Run `python -m pip install --upgrade pip` first, then try again |
-| `npm install` gives an error | Delete the `node_modules` folder, run `npm cache clean --force`, then `npm install` again |
-| Java or C/C++ says "compiler not found" | You need to install the Java or C compiler separately and add it to your system PATH |
-| No AI hint appears after running code | Double-check your `.env` file has the correct API key with no extra spaces |
+| Blank page / connection refused | Is `npm run dev:full` still running? |
+| "Sandbox unavailable" | Start Docker, or set `HOST_EXECUTION_ENABLED=1` for local dev only |
+| Java/C/C++ says tool missing | Install the compiler or use the runner VM |
+| No AI hint | `NVIDIA_API_KEY` is set with no extra spaces; check `/api/v1/debug/gemini-status` in development |
+| Session lost after reload | Refresh cookies require the `/auth/refresh` route and matching CSRF cookie; do not block cookies in the browser |
+| 502 from the API | `API_BACKEND_ORIGIN` is missing or the Render service is asleep |
 
-Still stuck? [Open an issue on GitHub](https://github.com/Goku-py/AI-Mentor/issues) and describe what happened.
+## License
 
----
-
-## ðŸ”® What's coming next?
-
-- **Smarter AI hints** â€” training the AI specifically on common student mistakes for even better feedback
-- **Teacher analytics** â€” so professors can see which topics their students struggle with most
-- **Deeper AI training** â€” fine-tuning the model to recognize more logic errors and edge cases
-
----
-
-## ðŸ› ï¸ For developers
-
-<details>
-<summary>Click to expand â€” project structure & how it's built</summary>
-
-The app has two parts that run at the same time:
-- **Backend** (`app.py`, `app_pkg/`, `analyzer/`, `models_pkg/`) â€” runs code, handles auth, calls Google's AI
-- **Frontend** (`src/`) â€” the editor, output panel, and auth modal you see in the browser
-
-```
-AI-Mentor/
-â”œâ”€â”€ app.py                # Entry point
-â”œâ”€â”€ analyzer/             # Code execution & AI analysis (package)
-â”‚   â”œâ”€â”€ core.py           # Sandbox execution + orchestrator
-â”‚   â”œâ”€â”€ errors.py         # Typed error hierarchy
-â”‚   â””â”€â”€ mentorship.py     # Gemini hint/mentorship prompts
-â”œâ”€â”€ app_pkg/              # Flask application package
-â”‚   â”œâ”€â”€ blueprints/       # Route handlers (api, auth, debug_bp, static_files)
-â”‚   â”œâ”€â”€ security/         # Security middleware
-â”‚   â”œâ”€â”€ cli.py            # `flask` CLI entry
-â”‚   â”œâ”€â”€ config.py         # App configuration
-â”‚   â”œâ”€â”€ extensions.py     # Flask extensions (SQLAlchemy, etc.)
-â”‚   â”œâ”€â”€ observability.py  # Logging & metrics
-â”‚   â””â”€â”€ utils.py          # Shared helpers
-â”œâ”€â”€ models_pkg/           # Database models (user, audit log)
-â”œâ”€â”€ migrations/           # Alembic/Flask-Migrate revisions
-â”œâ”€â”€ src/                  # React frontend (TypeScript)
-â”‚   â”œâ”€â”€ App.tsx           # Main app layout
-â”‚   â”œâ”€â”€ components/       # UI components (Auth, Editor, Output, Toolbar, Icons)
-â”‚   â”œâ”€â”€ hooks/            # React hooks (useAuth, useCode, useSettings)
-â”‚   â”œâ”€â”€ services/         # API client
-â”‚   â””â”€â”€ types/            # TypeScript type definitions
-â”œâ”€â”€ e2e/                  # Playwright end-to-end specs
-â”œâ”€â”€ tests/                # pytest suite
-â”œâ”€â”€ public/               # Static assets (favicon, OG image, robots.txt, sitemap.xml, webmanifest)
-â”œâ”€â”€ docs/                 # Audit reports & remediation plan
-â”œâ”€â”€ .github/workflows/    # CI (lint, pytest, Playwright, migrations, builds)
-â”œâ”€â”€ pyproject.toml        # Python tool config (ruff)
-â”œâ”€â”€ pytest.ini            # pytest config (includes the --cov gate)
-â”œâ”€â”€ requirements.txt      # Direct Python dependencies
-â”œâ”€â”€ requirements.lock     # Fully pinned Python dependencies (used by CI)
-â”œâ”€â”€ vercel.json           # Frontend hosting + /api proxy + security headers
-â”œâ”€â”€ render.yaml           # Backend service definition
-â”œâ”€â”€ vite.config.ts        # Vite bundler config
-â””â”€â”€ tsconfig.json         # TypeScript config
-```
-
-| Part | Built with |
-|---|---|
-| Website | React + TypeScript + Vite |
-| AI server | Python + Flask |
-| AI hints | Google Gemini (via API) |
-| Database | SQLite (dev) / PostgreSQL (production) |
-| Execution | Docker container sandbox on a dedicated runner host (see [docs/DEPLOY.md](docs/DEPLOY.md)) |
-| Tests | pytest (Python) + Playwright (E2E) |
-
-> [!IMPORTANT]
-> **Execution sandbox.** Locally, code execution prefers an isolated Docker
-> container and only falls back to a host-level sandbox when Docker is not
-> reachable. **On the deployed Render backend there is no Docker daemon**, so
-> production currently runs with `HOST_EXECUTION_ENABLED=1` and uses the host
-> sandbox exclusively â€” the "isolated containers" description above does *not*
-> describe production behaviour. Host execution is being removed from the
-> production configuration; see `render.yaml` for the authoritative setting.
-
-> [!NOTE]
-> **Deployment split.** The SPA is served by Vercel and the Flask API by Render.
-> `vercel.json` proxies `/api/*` to the backend, whose origin comes from the
-> `API_BACKEND_ORIGIN` environment variable â€” that variable must be set in the
-> Vercel project or the proxy will not resolve.
-
-</details>
-
----
-
-## ðŸ… Contributing
-
-Contributions are welcome! To get started:
-
-1. Fork this repo and create a new branch
-2. Make your changes
-3. Open a Pull Request with a short description of what you changed
-
----
+MIT — see [LICENSE](LICENSE).

@@ -32,17 +32,3 @@ class AuditLog(db.Model):
         nullable=False,
         index=True,
     )
-
-    # Observability & Cost. prompt_tokens/completion_tokens were dropped in
-    # migration c3d9e7a15b64 — no code path ever wrote them.
-    total_tokens = db.Column(db.Integer, default=0, nullable=False)
-    ip_address = db.Column(db.String(45), nullable=True)
-
-    def to_dict(self) -> dict:
-        return {
-            "id": self.id,
-            "language": self.language,
-            "had_error": self.had_error,
-            "timestamp": self.timestamp.isoformat() if self.timestamp else None,
-            "tokens": getattr(self, "total_tokens", 0),
-        }

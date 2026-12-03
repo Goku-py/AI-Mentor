@@ -92,9 +92,9 @@ export default function OutputPane({
               paddingBottom: (output || errorMsg) ? "0.5rem" : 0,
             }}
           >
-            <div style={{ fontWeight: 600, marginBottom: "0.5rem", color: "#ff7b72" }}>Errors:</div>
+            <div style={{ fontWeight: 600, marginBottom: "0.5rem", color: "var(--error)" }}>Errors:</div>
             {errors.map((i: Issue) => (
-              <div key={issueKey(i)} style={{ color: "#ff7b72", fontSize: "0.9em", marginBottom: "0.2rem" }}>
+              <div key={issueKey(i)} style={{ color: "var(--error)", fontSize: "0.9em", marginBottom: "0.2rem" }}>
                 {i.line != null ? `[Line ${i.line}] ` : ""}{i.message}
               </div>
             ))}

@@ -8,7 +8,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
-.venv/bin/python - <<'PY' | while IFS= read -r image; do
+${PYTHON:-python3} - <<'PY' | while IFS= read -r image; do
 import re, pathlib
 text = pathlib.Path("app_pkg/config.py").read_text(encoding="utf-8")
 for match in re.finditer(r'"([a-z0-9./:-]+@sha256:[a-f0-9]{64})"', text):

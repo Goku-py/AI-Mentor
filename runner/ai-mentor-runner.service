@@ -16,12 +16,15 @@ EnvironmentFile=/etc/ai-mentor-runner.env
 
 # ProtectSystem=strict makes /opt read-only, so don't try to write __pycache__.
 Environment=PYTHONDONTWRITEBYTECODE=1
+# PrivateTmp hides /tmp from the host dockerd, so the code must create its
+# bind-mount source somewhere the daemon can see.
+Environment=TMPDIR=/var/tmp
 
 # Factory form on purpose: runner.server:create_runner_app() refuses to boot
 # when EXECUTION_RUNNER_SECRET is unset, so a missing secret is a loud startup
 # failure rather than an open remote-code-execution endpoint.
 ExecStart=/opt/ai-mentor/.venv/bin/gunicorn \
-  --bind ${RUN_BIND}:${RUN_PORT:-5001} \
+  --bind ${RUN_BIND}:${RUN_PORT} \
   --workers 4 \
   --timeout 60 \
   --access-logfile - \

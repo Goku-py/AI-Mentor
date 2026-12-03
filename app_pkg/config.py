@@ -85,19 +85,15 @@ class BaseConfig:
     SANDBOX_IMAGES: ClassVar[dict[str, str]] = {
         "python": os.environ.get(
             "SANDBOX_IMAGE_PYTHON",
-            "python:3.11-slim@sha256:b5d546c4bec684141f6eeb38593911c1ef56ca14f481a14c8a45c89c822a2857",
-        ),
-        "javascript": os.environ.get(
-            "SANDBOX_IMAGE_NODE",
-            "node:18-slim@sha256:ddb3a1b4a81ee454c147b0e9f87baa9eee8468c11ed5fca1c33204f73d48f1ef",
+            "python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34",
         ),
         "gcc": os.environ.get(
             "SANDBOX_IMAGE_GCC",
-            "gcc:12@sha256:2f73c112972f5cb109ef3d5281cd64be78576e3cc97b662cd156694a85ae1284",
+            "gcc:12@sha256:3d8481d1f6831bdc43e7973c00b6af00298ec2de392f10ae879e652f185e956f",
         ),
         "java": os.environ.get(
             "SANDBOX_IMAGE_JAVA",
-            "openjdk:17-slim@sha256:d78b76268a76f7f4d872faf78fdfff71e207cfd474f960572c3ab146e2640506",
+            "eclipse-temurin:17-jdk@sha256:0a05b81b23c4695bbf6bfcd057feb642db27709891e77b97eedfd564800b4ffe",
         ),
     }
 

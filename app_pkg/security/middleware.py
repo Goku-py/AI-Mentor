@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import re
 import secrets
-import threading
 import unicodedata
 
 from flask import current_app, jsonify, request
+
+from analyzer.metrics import SECURITY_METRICS, _add_metric
+
+__all__ = ["SECURITY_METRICS", "contains_abuse_pattern", "init_security"]
 
 # ---------------------------------------------------------------------------
 # Bot / scraper UA blocking
@@ -22,26 +25,6 @@ _BOT_UA_RE = re.compile(
     re.IGNORECASE,
 )
 _PROTECTED_PATHS = {"/api/v1/analyze", "/api/v1/debug/gemini-status"}
-
-# Security event counters (in-process; reset on restart)
-SECURITY_METRICS: dict = {
-    "blocked_automated_clients": 0,
-    "auth_failures": 0,
-    "abuse_pattern_rejections": 0,
-    "concurrency_rejections": 0,
-    "sandbox_failures": 0,
-    "ai_mentor_calls_made": 0,
-    "ai_mentor_tokens_used": 0,
-}
-
-_metrics_lock = threading.Lock()
-
-
-def _add_metric(key: str, delta: int = 1) -> None:
-    """Thread-safe increment of a SECURITY_METRICS counter."""
-    with _metrics_lock:
-        SECURITY_METRICS[key] = SECURITY_METRICS.get(key, 0) + delta
-
 
 # ---------------------------------------------------------------------------
 # Abuse pattern matching

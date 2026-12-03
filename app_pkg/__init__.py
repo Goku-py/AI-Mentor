@@ -174,7 +174,13 @@ def _configure_cors(app):
         app,
         origins=_cors_origins,
         methods=["GET", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-CSRFToken"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "X-API-Key",
+            "X-CSRFToken",
+            "X-CSRF-Token",
+        ],
         expose_headers=["X-CSRFToken"],
         supports_credentials=True,
         max_age=600,
@@ -192,7 +198,9 @@ def _exempt_dev_csrf(app):
 
 def create_app(config=None) -> Flask:
     """Create and return a fully configured Flask application."""
-    app = Flask(__name__, static_folder="../dist", static_url_path="")
+    # static_bp owns all static/SPA routing. Flask's built-in /<path:filename>
+    # static route would otherwise shadow it and return 404 for client routes.
+    app = Flask(__name__, static_folder=None)
 
     if config is None:
         env = (

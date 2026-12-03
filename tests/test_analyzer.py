@@ -32,7 +32,6 @@ from analyzer import (
     verify_tools,
 )
 
-VALID_JS = 'function main() {\n    console.log("hi");\n}\nmain();'
 VALID_JAVA = (
     "public class Main {\n"
     "    public static void main(String[] args) {\n"
@@ -45,7 +44,6 @@ PINNED_PYTHON_IMAGE = "python:3.11-slim@sha256:" + "a" * 64
 VALID_CPP = '#include <iostream>\nint main() { std::cout << "hello"; return 0; }'
 RUNNER_SNIPPETS = {
     "python": "print('hello')",
-    "javascript": VALID_JS,
     "java": VALID_JAVA,
     "c": VALID_C,
     "cpp": VALID_CPP,
@@ -53,7 +51,6 @@ RUNNER_SNIPPETS = {
 # language -> (expected sandbox image key, token that must appear in cmd)
 RUNNER_EXPECTED = {
     "python": ("python", "python"),
-    "javascript": ("javascript", "node"),
     "java": ("java", "javac"),
     "c": ("gcc", "gcc"),
     "cpp": ("gcc", "g++"),
@@ -73,7 +70,7 @@ class TestToolVerification:
         tools = verify_tools()
         assert isinstance(tools, dict)
         assert "python" in tools
-        assert "javascript" in tools
+        assert "java" in tools
 
     def test_verify_tools_values_are_booleans(self):
         """All tool values should be booleans."""
@@ -135,7 +132,7 @@ class TestToolVerification:
 
     def test_sandbox_unavailable_returns_safe_error(self, monkeypatch):
         """Missing Docker should fail closed with SandboxUnavailable."""
-        monkeypatch.setattr(analyzer, "docker", None)
+        monkeypatch.setattr(analyzer.core, "docker", None)
         execution = run_in_sandbox(
             "print('x')",
             "python",
@@ -266,6 +263,15 @@ class TestAnalyzeCode:
         )
 
     @pytest.mark.asyncio
+    async def test_analyze_javascript_reports_unsupported(self):
+        """JavaScript is no longer an executable language."""
+        result = await analyze_code('console.log("hi")', "javascript")
+        assert result["ok"] is True
+        assert result["language"] == "javascript"
+        assert result["execution"]["error"]["type"] == "LanguageUnsupported"
+        assert any(i["code"] == "LANGUAGE_UNSUPPORTED" for i in result["issues"])
+
+    @pytest.mark.asyncio
     async def test_analyze_empty_code(self):
         """analyze_code should handle empty code."""
         result = await analyze_code("", "python")
@@ -376,17 +382,10 @@ class TestLanguageMismatchDetection:
         assert mismatch is not None
         assert mismatch["detected"] == "java"
 
-    def test_javascript_code_detected_as_javascript(self):
-        """JavaScript markers should still be recognized correctly."""
-        code = 'function main() {\n    console.log("hi");\n}'
-        mismatch = _detect_language_mismatch(code, "python")
-        assert mismatch is not None
-        assert mismatch["detected"] == "javascript"
-
     def test_python_code_detected_as_python(self):
         """Python markers should still be recognized correctly."""
         code = 'def main():\n    print("hi")'
-        mismatch = _detect_language_mismatch(code, "javascript")
+        mismatch = _detect_language_mismatch(code, "java")
         assert mismatch is not None
         assert mismatch["detected"] == "python"
 
@@ -471,14 +470,9 @@ class TestSandboxDeadline:
 class TestNonPythonSyntaxChecking:
     """Regression guard: Python's parser must not judge other languages.
 
-    ast.parse() rejects valid JavaScript/Java/C source, which used to fabricate
+    ast.parse() rejects valid Java/C source, which used to fabricate
     a SYNTAX_ERROR issue for every non-Python submission.
     """
-
-    def test_valid_javascript_reports_no_syntax_error(self):
-        issues, exc = _check_syntax(VALID_JS, "javascript")
-        assert issues == []
-        assert exc is None
 
     def test_valid_java_reports_no_syntax_error(self):
         issues, exc = _check_syntax(VALID_JAVA, "java")
@@ -490,15 +484,8 @@ class TestNonPythonSyntaxChecking:
         assert issues == []
         assert exc is None
 
-    def test_js_alias_also_skips_python_parser(self):
-        issues, exc = _check_syntax(VALID_JS, "js")
-        assert issues == []
-        assert exc is None
-
     def test_non_python_source_is_actually_rejected_by_python_parser(self):
         """Sanity check that the samples above really do fail ast.parse()."""
-        with pytest.raises(SyntaxError):
-            ast.parse(VALID_JS)
         with pytest.raises(SyntaxError):
             ast.parse(VALID_JAVA)
         with pytest.raises(SyntaxError):
@@ -548,7 +535,7 @@ class TestSandboxImagePinning:
         app = flask.Flask(__name__)
         app.config["SANDBOX_IMAGES"] = {"python": PINNED_PYTHON_IMAGE}
         with app.app_context():
-            for language in ("python", "javascript", "gcc", "java"):
+            for language in ("python", "gcc", "java"):
                 image = _sandbox_image(language)
                 assert image is None or "@sha256:" in image, language
 
@@ -573,14 +560,6 @@ class TestUnavailableToolPaths:
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("no_images")
-    async def test_javascript_reports_unavailable(self):
-        result = await analyze_code(VALID_JS, "javascript")
-        assert result["execution"]["tool_missing"] is True
-        assert result["execution"]["returncode"] == -1
-        assert result["execution"]["error"]["type"] == "SandboxUnavailable"
-
-    @pytest.mark.asyncio
-    @pytest.mark.usefixtures("no_images")
     async def test_java_reports_unavailable(self):
         result = await analyze_code(VALID_JAVA, "java")
         assert result["execution"]["error"]["type"] == "SandboxUnavailable"
@@ -602,7 +581,7 @@ class TestRunnerDispatch:
         monkeypatch.setenv("EXECUTION_RUNNER_SECRET", "s3cret")
         app = flask.Flask(__name__)
         app.config["SANDBOX_IMAGES"] = {
-            key: f"{key}:tag@sha256:{'a' * 64}" for key in ("python", "javascript", "gcc", "java")
+            key: f"{key}:tag@sha256:{'a' * 64}" for key in ("python", "gcc", "java")
         }
         calls = []
 
@@ -700,6 +679,7 @@ class TestAiMentorCache:
     async def test_identical_request_is_served_from_cache(self, monkeypatch):
         """End-to-end: a repeat of the same code+language+context makes no second API call."""
         mentorship = analyzer.mentorship
+        monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
         monkeypatch.setattr(mentorship, "_check_ai_quota", lambda: False)
         monkeypatch.setattr(mentorship, "_get_valid_gemini_api_key", lambda: "test-key")
         monkeypatch.setattr(mentorship, "_increment_ai_quota", lambda: None)

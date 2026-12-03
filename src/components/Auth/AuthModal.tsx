@@ -167,6 +167,7 @@ export default function AuthModal({
               disabled={authLoading}
               required
               aria-required="true"
+              aria-invalid={Boolean(authError)}
               aria-describedby="password-hint"
             />
             <span id="password-hint" className="sr-only">

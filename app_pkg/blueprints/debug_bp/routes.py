@@ -37,7 +37,9 @@ def debug_gemini_status():  # noqa: C901, PLR0911, PLR0912
             }
         ), 200
 
-    gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+    gemini_model = (os.environ.get("GEMINI_MODEL") or "").strip()
+    if gemini_model.lower() in {"", "default"}:
+        gemini_model = "gemini-2.5-flash"
     endpoint = (
         "https://generativelanguage.googleapis.com/v1beta/"
         f"models/{urllib.parse.quote_plus(gemini_model)}:generateContent"
@@ -119,11 +121,22 @@ def debug_gemini_status():  # noqa: C901, PLR0911, PLR0912
                 }
             ), 200
         if status_code == 400:  # noqa: PLR2004
+            if "api key not valid" in haystack or "invalid api key" in haystack:
+                return jsonify(
+                    {
+                        "status": "invalid_key",
+                        "message": f"HTTP 400: {error_message or 'API key not valid.'}",
+                        "resolution": (
+                            "Generate a new key at https://aistudio.google.com/app/apikey "
+                            "and paste only the value after GEMINI_API_KEY=."
+                        ),
+                    }
+                ), 200
             return jsonify(
                 {
-                    "status": "invalid_key",
-                    "message": "API key appears to be invalid or malformed.",
-                    "resolution": "Generate a new API key at https://aistudio.google.com/app/apikey",
+                    "status": "bad_request",
+                    "message": f"HTTP 400: {error_message or 'Bad request.'}",
+                    "resolution": "Check GEMINI_MODEL and the request payload.",
                 }
             ), 200
         if status_code == 429:  # noqa: PLR2004

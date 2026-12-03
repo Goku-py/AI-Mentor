@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- Primary SEO -->
-    <title>AI Code Mentor â€” Run, Debug & Learn with AI</title>
+    <title>AI Code Mentor — Run, Debug & Learn with AI</title>
     <meta
       name="description"
-      content="AI Code Mentor is a fast, in-browser code runner for Python, JavaScript, Java, C & C++ with instant execution, AI-powered code review and mentor feedback. Write, run and learn â€” no setup."
+      content="AI Code Mentor is a fast, in-browser code runner for Python, Java, C & C++ with instant execution, AI-powered code review and mentor feedback. Write, run and learn — no setup."
     />
-    <meta name="keywords" content="online code editor, python runner, javascript runner, java compiler online, C++ compiler, AI code review, code mentor, learn to code" />
+    <meta name="keywords" content="online code editor, python runner, java compiler online, C++ compiler, AI code review, code mentor, learn to code" />
     <meta name="author" content="AI Code Mentor" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://ai-mentor-tech.vercel.app/" />
@@ -23,7 +23,7 @@
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <link rel="manifest" href="/site.webmanifest" />
 
-    <!-- Fonts â€” preconnect + display=swap.
+    <!-- Fonts — preconnect + display=swap.
          NOTE: this <link rel="stylesheet"> IS render-blocking. The previous
          "no render-blocking @import" comment was false; it only avoids the
          @import indirection, not the blocking stylesheet fetch. -->
@@ -38,29 +38,29 @@
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="AI Code Mentor" />
-    <meta property="og:title" content="AI Code Mentor â€” Run, Debug & Learn with AI" />
+    <meta property="og:title" content="AI Code Mentor — Run, Debug & Learn with AI" />
     <meta
       property="og:description"
-      content="Write and run Python, JavaScript, Java, C & C++ in your browser. Get instant execution plus AI-powered feedback to level up your code."
+      content="Write and run Python, Java, C & C++ in your browser. Get instant execution plus AI-powered feedback to level up your code."
     />
     <meta property="og:url" content="https://ai-mentor-tech.vercel.app/" />
     <meta property="og:image" content="https://ai-mentor-tech.vercel.app/og-image.png" />
-    <meta property="og:image:alt" content="AI Code Mentor â€” code editor with AI feedback" />
+    <meta property="og:image:alt" content="AI Code Mentor — code editor with AI feedback" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:type" content="image/png" />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="AI Code Mentor â€” Run, Debug & Learn with AI" />
+    <meta name="twitter:title" content="AI Code Mentor — Run, Debug & Learn with AI" />
     <meta
       name="twitter:description"
-      content="In-browser runner for Python, JS, Java, C & C++ with instant execution and AI mentor feedback."
+      content="In-browser runner for Python, Java, C & C++ with instant execution and AI mentor feedback."
     />
     <meta name="twitter:image" content="https://ai-mentor-tech.vercel.app/og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="AI Code Mentor â€” run, debug and learn with AI"
+      content="AI Code Mentor — run, debug and learn with AI"
     />
 
     <!-- Structured data -->
@@ -71,9 +71,9 @@
         "name": "AI Code Mentor",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Web",
-        "description": "In-browser code runner for Python, JavaScript, Java, C and C++ with AI-powered code review and mentorship.",
+        "description": "In-browser code runner for Python, Java, C and C++ with AI-powered code review and mentorship.",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "featureList": ["Run Python, JavaScript, Java, C, C++ in browser", "AI code review", "Syntax highlighting", "Instant execution"],
+        "featureList": ["Run Python, Java, C, C++ in browser", "AI code review", "Syntax highlighting", "Instant execution"],
         "url": "https://ai-mentor-tech.vercel.app/"
       }
     </script>
@@ -85,19 +85,9 @@
         "url": "https://ai-mentor-tech.vercel.app/"
       }
     </script>
-    <script>
-      // Pre-paint theme resolution. The stylesheet defaults to dark (:root);
-      // this only has to add .light-mode for a returning visitor who chose
-      // light, so the first paint is already correct and nothing flashes.
-      // Mirrors useSettings.ts: darkMode is true unless stored as "false".
-      try {
-        if (localStorage.getItem("darkMode") === "false") {
-          document.documentElement.classList.add("light-mode");
-        }
-      } catch (e) {
-        /* private mode / storage blocked: keep the dark default */
-      }
-    </script>
+    <!-- Pre-paint theme resolution. External file so CSP script-src 'self'
+         does not block it (an inline script would be blocked in production). -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <noscript>

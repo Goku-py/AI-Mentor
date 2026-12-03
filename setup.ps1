@@ -116,6 +116,14 @@ if (Test-Path 'requirements.lock') {
         Write-Host "  ✗ Failed to install Python dependencies" -ForegroundColor Red
         exit 1
     }
+    if (Test-Path 'requirements-dev.txt') {
+        Write-Host "  Installing development/test tooling..." -ForegroundColor Gray
+        pip install -r requirements-dev.txt
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  ✗ Failed to install development dependencies" -ForegroundColor Red
+            exit 1
+        }
+    }
 } else {
     Write-Host "  ✗ requirements.lock not found!" -ForegroundColor Red
     exit 1
@@ -178,10 +186,13 @@ Write-Host "`nNext steps:
      Get key from: https://makersuite.google.com/app/apikey
 
   2. Start the Flask backend (in this terminal):
+     .venv\Scripts\python.exe -m flask db upgrade
      python app.py
 
   3. Start the Vite frontend (in a new terminal):
      npm run dev
+
+  Or start both with: npm run dev:full
 
   4. Open browser to: http://localhost:5173/
 

@@ -27,10 +27,6 @@ def _raise_deadline_exceeded():
     raise requests.exceptions.ReadTimeout
 
 
-class SafeResult(dict):
-    pass
-
-
 try:
     import docker
 except ImportError:
@@ -49,7 +45,6 @@ def verify_tools() -> dict[str, bool]:
     """Check which compilation/execution tools are available on the system."""
     tools = {
         "python": False,
-        "javascript": False,
         "java": False,
         "c": False,
         "cpp": False,
@@ -57,7 +52,6 @@ def verify_tools() -> dict[str, bool]:
 
     tool_commands = {
         "python": [sys.executable, "--version"],
-        "javascript": ["node", "--version"],
         "java": ["javac", "-version"],
         "c": ["gcc", "--version"],
         "cpp": ["g++", "--version"],
@@ -129,7 +123,7 @@ def execution_is_remote() -> bool:
     """True when execution is delegated to the runner that owns the Docker daemon.
 
     The API host itself has no toolchains, so local tool detection is meaningless
-    in that mode — the runner VM runs python/node/javac/gcc/g++.
+    in that mode — the runner VM runs python/javac/gcc/g++.
     """
     return bool(_runner_url())
 
@@ -158,7 +152,9 @@ def sandbox_runtime_status() -> dict[str, Any]:
         status["reason"] = "Docker SDK not installed. Sandbox required."
         return status
     try:
-        client = docker.from_env()
+        # Short timeout: with Docker Desktop installed but stopped, the
+        # default 60s wait makes /health and every test hang for a minute.
+        client = docker.from_env(timeout=2)
         client.ping()
     except Exception as exc:  # noqa: BLE001
         status["reason"] = f"Docker daemon unavailable: {exc}"
@@ -264,6 +260,16 @@ def _run_host_sandboxed(
         "no_proxy": "*",
         "NO_PROXY": "*",
     }
+    if sys.platform == "win32":
+        # Windows children need the system root and shell vars to start.
+        # These are OS paths, not secrets, so keeping them does not widen the
+        # host-fallback trust boundary.
+        for _win_key in ("SystemRoot", "WINDIR", "PATHEXT", "COMSPEC"):
+            _win_value = os.environ.get(_win_key)
+            if _win_value:
+                host_env[_win_key] = _win_value
+        host_env["TEMP"] = cwd or os.environ.get("TEMP", "")
+        host_env["TMP"] = cwd or os.environ.get("TMP", "")
 
     try:
         proc = subprocess.Popen(  # noqa: S603
@@ -393,8 +399,6 @@ def run_in_sandbox_local(
     language_key = (language or "").strip().lower()
     source_names = {
         "python": "main.py",
-        "javascript": "main.js",
-        "node": "main.js",
         "c": "main.c",
         "cpp": "main.cpp",
     }
@@ -423,6 +427,9 @@ def run_in_sandbox_local(
 
     try:
         with tempfile.TemporaryDirectory() as tmp_dir:
+            # The container runs as UID 65534 and mounts this read-only; the
+            # default 0700 directory would be untraversable on a real host.
+            os.chmod(tmp_dir, 0o755)  # noqa: PTH101, S103 - container UID needs traversal
             source_path = os.path.join(tmp_dir, source_name)
             with open(source_path, "w", encoding="utf-8") as f:  # noqa: PTH123
                 f.write(code)
@@ -439,7 +446,7 @@ def run_in_sandbox_local(
                 )
 
             try:
-                client = docker.from_env()
+                client = docker.from_env(timeout=2)
             except Exception as docker_err:  # noqa: BLE001
                 if _host_execution_allowed():
                     host_cmd = _format_host_cmd(cmd, source_path, tmp_dir, main_class)
@@ -467,7 +474,9 @@ def run_in_sandbox_local(
                     stdout=True,
                     stderr=True,
                     detach=True,
-                    tmpfs={"/tmp": "rw,nosuid,size=128m"},  # noqa: S108
+                    # exec: Docker's default tmpfs is noexec, so a compiled
+                    # C/C++ binary in /tmp failed with rc 126 (Permission denied).
+                    tmpfs={"/tmp": "rw,nosuid,exec,size=128m"},  # noqa: S108
                 )
                 try:
                     try:
@@ -588,8 +597,8 @@ def run_in_sandbox_local(
 def _check_syntax(code: str, language: str = "python") -> tuple[list[Issue], SyntaxError | None]:
     """Parse *code* with Python's ast module.
 
-    Only Python source can be parsed this way; running it over JavaScript,
-    Java or C source fabricates SYNTAX_ERROR issues out of valid programs, so
+    Only Python source can be parsed this way; running it over Java or C
+    source fabricates SYNTAX_ERROR issues out of valid programs, so
     non-Python input reports nothing here and is left to the real compiler.
     """
     if (language or "python").strip().lower() not in {"python", "py"}:
@@ -663,21 +672,11 @@ def _line_based_checks(code: str) -> list[Issue]:
 def _detect_language_mismatch(code: str, selected_language: str) -> dict[str, str] | None:
     """Detect likely language mismatch using marker-score heuristics."""
     selected = (selected_language or "python").strip().lower()
-    if selected == "js":
-        selected = "javascript"
     if selected == "c++":
         selected = "cpp"
 
-    non_empty_lines = [line for line in code.splitlines() if re.search(r"\S", line)]
-
     def rx(pattern: str) -> re.Pattern[str]:
         return re.compile(pattern, re.IGNORECASE)
-
-    def semicolons_on_every_line(lines: list[str]) -> bool:
-        if not lines:
-            return False
-        pattern = rx(r"^\s*[^#].*;\s*(?://.*)?$")
-        return all(pattern.search(line) for line in lines)
 
     def mismatch(detected: str, confidence: str = "high") -> dict[str, str]:
         return {
@@ -692,12 +691,6 @@ def _detect_language_mismatch(code: str, selected_language: str) -> dict[str, st
             rx(r"\bprint\s*\("),
             rx(r"\bimport\s+numpy\b"),
             rx(r"\belif\b"),
-        ],
-        "javascript": [
-            rx(r"\bconsole\.log\s*\("),
-            rx(r"\bfunction\b"),
-            rx(r"\b(?:var|let|const)\s+[A-Za-z_$][\w$]*"),
-            rx(r"=>"),
         ],
         "java": [
             rx(r"\bpublic\s+class\b"),
@@ -728,9 +721,6 @@ def _detect_language_mismatch(code: str, selected_language: str) -> dict[str, st
         for language, patterns in language_markers.items()
     }
 
-    if semicolons_on_every_line(non_empty_lines):
-        marker_count["javascript"] += 1
-
     cpp_markers = marker_count["cpp"]
     c_markers = marker_count["c"]
 
@@ -744,7 +734,6 @@ def _detect_language_mismatch(code: str, selected_language: str) -> dict[str, st
     else:
         non_c_family = {
             "python": marker_count["python"],
-            "javascript": marker_count["javascript"],
             "java": marker_count["java"],
         }
         detected = max(non_c_family, key=non_c_family.get)
@@ -781,25 +770,6 @@ def _run_python(code: str) -> dict[str, Any]:
     return execution
 
 
-def _run_node(code: str) -> dict[str, Any]:
-    image = _sandbox_image("javascript")
-    if image is None:
-        return _image_unavailable_execution()
-
-    execution = run_in_sandbox(
-        code,
-        "javascript",
-        image,
-        ["node", "{source}"],
-        timeout=10,
-    )
-
-    if execution["returncode"] != 0 and not execution["error"] and execution["stderr"]:
-        execution["error"] = _errors._parse_node_error(execution["stderr"])
-
-    return execution
-
-
 def _analyze_python(code: str) -> tuple[list[Issue], dict[str, Any]]:
     issues: list[Issue] = []
     syntax_issues, syntax_exc = _check_syntax(code)
@@ -820,15 +790,6 @@ def _analyze_python(code: str) -> tuple[list[Issue], dict[str, Any]]:
         execution["stderr"] = str(syntax_exc)
         execution["returncode"] = 1
 
-    return issues, execution
-
-
-def _analyze_javascript(
-    code: str,
-) -> tuple[list[Issue], dict[str, Any]]:
-    # Reuse generic line-based checks for JavaScript as well
-    issues = _line_based_checks(code)
-    execution = _run_node(code)
     return issues, execution
 
 
@@ -1071,11 +1032,11 @@ def _analyze_language_not_yet_supported(
         "message": f"Execution for language '{language}' is not configured on this server.",
         "line": None,
         "explanation": (
-            "Only Python and JavaScript are currently executed. "
+            "Only Python, Java, C and C++ are currently executed. "
             "Other languages are reported statically."
         ),
         "suggestions": [
-            "Switch to Python or JavaScript to see full compiler-style execution and explanations.",
+            "Switch to Python, Java, C or C++ to see full compiler-style execution and explanations.",  # noqa: E501
             "Extend the backend analyzer to integrate the compiler or runtime for this language.",
         ],
     }
@@ -1092,15 +1053,13 @@ async def analyze_code(
 
     Args:
         code: The source code to analyze
-        language: Programming language (python, javascript, java, c, cpp)
+        language: Programming language (python, java, c, cpp)
     """
     if not isinstance(code, str):
         msg = "code must be a string"
         raise TypeError(msg)
 
     language = (language or "python").lower()
-    if language == "js":
-        language = "javascript"
     if language == "c++":
         language = "cpp"
 
@@ -1138,9 +1097,6 @@ async def analyze_code(
 
     if language == "python":
         issues, execution = await asyncio.to_thread(_analyze_python, code)
-    elif language in {"javascript", "js"}:
-        language = "javascript"
-        issues, execution = await asyncio.to_thread(_analyze_javascript, code)
     elif language == "java":
         issues, execution = await asyncio.to_thread(_analyze_java, code)
     elif language == "c":

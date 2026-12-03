@@ -88,34 +88,15 @@ paths:
           description: Login successful, tokens returned
         "401":
           description: Invalid credentials
-  /auth/github:
-    get:
-      summary: Initiate GitHub OAuth login
-      parameters:
-        - name: redirect
-          in: query
-          schema:
-            type: string
+  /auth/refresh:
+    post:
+      summary: Rotate the refresh cookie into a new access token
+      description: Requires the refresh_token_cookie and matching csrf_refresh_token/X-CSRF-TOKEN pair.
       responses:
-        "302":
-          description: Redirect to GitHub authorization page
-  /auth/github/callback:
-    get:
-      summary: GitHub OAuth callback
-      parameters:
-        - name: code
-          in: query
-          schema:
-            type: string
-        - name: state
-          in: query
-          schema:
-            type: string
-      responses:
-        "302":
-          description: Redirect with session cookie set
-        "400":
-          description: OAuth error
+        "200":
+          description: New access token and rotated refresh cookie
+        "401":
+          description: Missing, invalid, expired or revoked refresh token
   /auth/me:
     get:
       summary: Get current authenticated user
@@ -130,21 +111,6 @@ paths:
       responses:
         "200":
           description: Logged out
-  /history:
-    get:
-      summary: Get analyze history for current user
-      responses:
-        "200":
-          description: List of history entries
-        "401":
-          description: Not authenticated
-    delete:
-      summary: Clear analyze history for current user
-      responses:
-        "200":
-          description: History cleared
-        "401":
-          description: Not authenticated
   /metrics:
     get:
       summary: Prometheus-format security metrics (API-key gated in production)

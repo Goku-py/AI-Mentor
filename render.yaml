@@ -18,6 +18,12 @@ services:
         value: 1
       - key: MAX_ANALYZE_CONCURRENCY
         value: 2
+      - key: NVIDIA_MODEL
+        value: minimaxai/minimax-m3.1-flash
+      - key: NVIDIA_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: NVIDIA_API_KEY
+        sync: false
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
       - key: PYTHON_VERSION
@@ -42,13 +48,6 @@ services:
       - key: EXECUTION_RUNNER_URL
         sync: false
       - key: EXECUTION_RUNNER_SECRET
-        sync: false
-      # GitHub OAuth (optional — only set if OAuth login is enabled).
-      # Callback URL registered in GitHub OAuth app must be:
-      #   https://<render-service>/api/v1/auth/github/callback
-      - key: GITHUB_CLIENT_ID
-        sync: false
-      - key: GITHUB_CLIENT_SECRET
         sync: false
       - key: DATABASE_URL
         fromDatabase:

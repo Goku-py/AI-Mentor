@@ -58,11 +58,16 @@ export interface AnalyzeResponse {
 }
 
 export type AuthTab = "login" | "register";
-export type AiMentorStatus = "ok" | "disabled" | "quota_exceeded" | "bad_response" | "api_error";
+export type AiMentorStatus =
+  | "ok"
+  | "disabled"
+  | "quota_exceeded"
+  | "bad_response"
+  | "api_error"
+  | "unknown";
 
 export const SUPPORTED_LANGUAGES = [
   { id: "python", name: "Python" },
-  { id: "javascript", name: "JavaScript" },
   { id: "java", name: "Java" },
   { id: "c", name: "C" },
   { id: "cpp", name: "C++" },
@@ -72,9 +77,6 @@ export type LanguageId = (typeof SUPPORTED_LANGUAGES)[number]["id"];
 
 export const EXTENSION_MAP: Record<string, string> = {
   py: "python",
-  js: "javascript",
-  mjs: "javascript",
-  jsx: "javascript",
   java: "java",
   c: "c",
   h: "c",
@@ -85,7 +87,6 @@ export const EXTENSION_MAP: Record<string, string> = {
 
 export const DEFAULT_CODE: Record<string, string> = {
   python: "print(\"Hello World!\")\n# Start coding below",
-  javascript: "console.log(\"Hello World!\");\n// Start coding below",
   java: "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello World!\");\n    }\n}",
   c: "#include <stdio.h>\n\nint main() {\n    printf(\"Hello World!\\n\");\n    return 0;\n}",
   cpp: "#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << \"Hello World!\" << endl;\n    return 0;\n}",
@@ -97,7 +98,7 @@ export const aiMentorStatusCopy: Record<string, { title: string; body: string }>
     body: "AI guidance is unavailable right now. Only the compiler and static checks are running.",
   },
   api_error: {
-    title: "AI Mentor could not reach Gemini.",
+    title: "AI Mentor could not reach its AI provider.",
     body: "The AI service is unreachable right now. Only the compiler and static checks are running.",
   },
   quota_exceeded: {
@@ -107,6 +108,10 @@ export const aiMentorStatusCopy: Record<string, { title: string; body: string }>
   bad_response: {
     title: "AI Mentor returned an unreadable response.",
     body: "The code still ran; retry once, or check the server logs if this keeps happening.",
+  },
+  unknown: {
+    title: "AI Mentor is temporarily unavailable.",
+    body: "The code still ran. Compiler output and static checks are available.",
   },
 };
 

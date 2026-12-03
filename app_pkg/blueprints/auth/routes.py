@@ -14,30 +14,24 @@ import os
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
-from urllib.parse import quote_plus, urlparse
 
-import requests
-from flask import (
-    Blueprint,
-    current_app,
-    jsonify,
-    make_response,
-    redirect,
-    request,
-    session,
-)
+from flask import Blueprint, current_app, jsonify, make_response, request
 from flask_jwt_extended import (
     create_access_token,
     create_refresh_token,
+    decode_token,
     get_jwt,
     get_jwt_identity,
     jwt_required,
     set_refresh_cookies,
     unset_jwt_cookies,
+    verify_jwt_in_request,
 )
+from flask_jwt_extended.exceptions import JWTExtendedException
+from jwt.exceptions import PyJWTError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from app_pkg.extensions import csrf, jwt_blacklist_add, limiter
+from app_pkg.extensions import csrf, jwt_blacklist_add, jwt_blacklist_check, limiter
 from app_pkg.utils import coerce_jwt_identity
 from models_pkg import User, db
 
@@ -48,10 +42,6 @@ _EMAIL_RE = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 # Burned against unknown emails so a missing account costs the same time as a
 # wrong password, closing the user-enumeration timing oracle in POST /login.
 _DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(32))
-
-# Returned by _find_or_create_github_user() when the email already belongs to a
-# password account — never auto-link a GitHub identity to one.
-_PASSWORD_ACCOUNT_CONFLICT = object()
 
 
 def _validate_email(email: str) -> str | None:
@@ -81,16 +71,43 @@ def _make_tokens(user: User) -> tuple[str, str]:
     return access_token, refresh_token
 
 
-def _allowed_frontend_origin() -> str:
-    raw_origins = os.environ.get("ALLOWED_ORIGINS", "").split(",")
-    for origin in raw_origins:
-        candidate = origin.strip()
-        if not candidate or candidate == "*":
-            continue
-        parsed = urlparse(candidate)
-        if parsed.scheme in {"http", "https"} and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}"
-    return "http://localhost:5173"
+def _refresh_cookie_name() -> str:
+    return current_app.config.get("JWT_REFRESH_COOKIE_NAME", "refresh_token_cookie")
+
+
+def _refresh_csrf_cookie_name() -> str:
+    return current_app.config.get("JWT_REFRESH_CSRF_COOKIE_NAME", "csrf_refresh_token")
+
+
+def _read_refresh_token() -> str | None:
+    return request.cookies.get(_refresh_cookie_name())
+
+
+def _refresh_csrf_ok() -> bool:
+    """Double-submit check for the cookie-backed refresh token.
+
+    The refresh cookie is sent automatically, so a cross-site form post would
+    otherwise rotate tokens without reading the response. The CSRF cookie is
+    readable only by same-origin JavaScript; comparing it to the header proves
+    the request came from our frontend.
+    """
+    cookie = request.cookies.get(_refresh_csrf_cookie_name(), "")
+    header = request.headers.get("X-CSRF-TOKEN") or request.headers.get("X-CSRFToken") or ""
+    return bool(cookie) and secrets.compare_digest(cookie, header)
+
+
+def _revoke_refresh_cookie() -> None:
+    """Blacklist the refresh JWT carried in the cookie, if any."""
+    token = _read_refresh_token()
+    if not token:
+        return
+    try:
+        decoded = decode_token(token)
+    except (JWTExtendedException, PyJWTError):
+        return
+    jti = decoded.get("jti", "")
+    if jti:
+        jwt_blacklist_add(jti, expires_at=decoded.get("exp"))
 
 
 @auth_bp.route("/register", methods=["POST"])
@@ -178,14 +195,25 @@ def login():
 
 @auth_bp.route("/logout", methods=["POST"])
 @csrf.exempt
-@jwt_required()
 def logout():
-    # Blacklist the current JWT so it can't be reused
-    jwt_payload = get_jwt()
-    jti = jwt_payload.get("jti", "")
-    exp = jwt_payload.get("exp", None)
-    if jti:
-        jwt_blacklist_add(jti, expires_at=exp)
+    """Log out idempotently, even when the access token already expired.
+
+    Requiring a valid access token here meant an expired session could not
+    clear its refresh cookie, so the next page load logged the user back in.
+    """
+    access_jti = ""
+    access_exp = None
+    try:
+        verify_jwt_in_request(optional=True)
+        if get_jwt_identity() is not None:
+            jwt_payload = get_jwt()
+            access_jti = jwt_payload.get("jti", "")
+            access_exp = jwt_payload.get("exp")
+    except Exception:  # noqa: BLE001, S110 - expired token must not block logout
+        pass
+    if access_jti:
+        jwt_blacklist_add(access_jti, expires_at=access_exp)
+    _revoke_refresh_cookie()
 
     response = make_response(jsonify({"ok": True, "message": "Logged out successfully."}), 200)
     unset_jwt_cookies(response)
@@ -207,178 +235,42 @@ def me():
 
 @auth_bp.route("/refresh", methods=["POST"])
 @csrf.exempt
-@jwt_required(refresh=True)
-@limiter.limit("10 per minute; 50 per day")
-def refresh():
-    user_id = coerce_jwt_identity(get_jwt_identity())
+@limiter.limit("20 per minute; 200 per day")
+def refresh():  # noqa: PLR0911 - each branch is a distinct token failure
+    """Rotate the refresh cookie into a new access token.
+
+    JWT_TOKEN_LOCATION stays headers-only so an access-token cookie can never
+    ambiently authenticate a request. The refresh token is read explicitly from
+    its own cookie — the only place it is issued — and guarded by the
+    double-submit CSRF cookie that set_refresh_cookies() also sets.
+    """
+    token = _read_refresh_token()
+    if not token:
+        return jsonify({"ok": False, "error": "Missing refresh token."}), 401
+    if not _refresh_csrf_ok():
+        return jsonify({"ok": False, "error": "Missing or invalid CSRF token."}), 401
+    try:
+        decoded = decode_token(token)
+    except (JWTExtendedException, PyJWTError):
+        return jsonify({"ok": False, "error": "Invalid or expired refresh token."}), 401
+    if decoded.get("type") != "refresh":
+        return jsonify({"ok": False, "error": "Invalid token type."}), 401
+
+    old_jti = decoded.get("jti", "")
+    if old_jti and jwt_blacklist_check(old_jti):
+        return jsonify({"ok": False, "error": "Refresh token has been revoked."}), 401
+
+    user_id = coerce_jwt_identity(decoded.get("sub"))
     if user_id is None:
         return jsonify({"ok": False, "error": "Invalid authentication token."}), 401
     user = db.session.get(User, user_id)
     if not user or not user.is_active:
         return jsonify({"ok": False, "error": "User not found or inactive."}), 404
+
     # Blacklist the old refresh token so it cannot be reused after rotation.
-    old_jwt = get_jwt()
-    old_jti = old_jwt.get("jti", "")
-    old_exp = old_jwt.get("exp", None)
     if old_jti:
-        jwt_blacklist_add(old_jti, expires_at=old_exp)
+        jwt_blacklist_add(old_jti, expires_at=decoded.get("exp"))
     access_token, refresh_token = _make_tokens(user)
     response = make_response(jsonify({"ok": True, "access_token": access_token}), 200)
     set_refresh_cookies(response, refresh_token)
-    return response
-
-
-@auth_bp.route("/github/login", methods=["GET"])
-@limiter.limit("5 per minute; 20 per hour")
-def github_login():
-    client_id = os.environ.get("GITHUB_CLIENT_ID")
-    if not client_id:
-        return jsonify({"ok": False, "error": "GitHub OAuth not configured."}), 501
-
-    state = secrets.token_urlsafe(32)
-    session["github_oauth_state"] = state
-
-    redirect_uri = request.host_url.rstrip("/") + "/api/v1/auth/github/callback"
-    github_auth_url = (
-        f"https://github.com/login/oauth/authorize"
-        f"?client_id={quote_plus(client_id)}"
-        f"&redirect_uri={quote_plus(redirect_uri)}"
-        f"&scope=user:email"
-        f"&state={quote_plus(state)}"
-    )
-    return redirect(github_auth_url)
-
-
-def _exchange_github_token(code: str) -> str | None:
-    data = {
-        "client_id": os.environ.get("GITHUB_CLIENT_ID", ""),
-        "client_secret": os.environ.get("GITHUB_CLIENT_SECRET", ""),
-        "code": code,
-    }
-    if not data["client_id"] or not data["client_secret"]:
-        return None
-    resp = requests.post(
-        "https://github.com/login/oauth/access_token",
-        data=data,
-        headers={"Accept": "application/json"},
-        timeout=10,
-    )
-    if not resp.ok:
-        return None
-    try:
-        data = resp.json()
-    except ValueError:
-        return None
-    return data.get("access_token")
-
-
-def _fetch_github_user(access_token: str) -> dict | None:
-    headers = {"Authorization": f"token {access_token}"}
-    try:
-        resp = requests.get("https://api.github.com/user", headers=headers, timeout=10)
-    except requests.RequestException as exc:
-        current_app.logger.warning("GitHub user profile fetch failed: %s", exc)
-        return None
-    if not resp.ok:
-        return None
-    try:
-        return resp.json()
-    except ValueError:
-        return None
-
-
-def _fetch_primary_email(access_token: str) -> str | None:
-    """Return GitHub's primary *verified* email address, or None.
-
-    An unverified address is user-supplied on GitHub and therefore
-    attacker-controllable — it must never be used to link identities.
-    """
-    headers = {"Authorization": f"token {access_token}"}
-    try:
-        resp = requests.get("https://api.github.com/user/emails", headers=headers, timeout=10)
-    except requests.RequestException:
-        return None
-    if not resp.ok:
-        return None
-    try:
-        entries = resp.json()
-    except ValueError:
-        return None
-    verified = [e for e in entries if e.get("verified") and e.get("email")]
-    chosen = next((e for e in verified if e.get("primary")), None) or (
-        verified[0] if verified else None
-    )
-    return chosen.get("email") if chosen else None
-
-
-def _find_or_create_github_user(github_id: str, email: str):
-    """Return the matched/created User, or _PASSWORD_ACCOUNT_CONFLICT.
-
-    Never links a GitHub identity to an account that has a password set: the
-    email would be the only proof, and emails can be reused by an attacker.
-    """
-    user = User.query.filter_by(github_id=github_id).first()
-    if user:
-        return user
-    user = User.query.filter_by(email=email).first()
-    if user:
-        if user.password_hash:
-            return _PASSWORD_ACCOUNT_CONFLICT
-        user.github_id = github_id
-        db.session.commit()
-        return user
-    user = User(email=email, github_id=github_id, role="student")
-    db.session.add(user)
-    db.session.commit()
-    return user
-
-
-@auth_bp.route("/github/callback", methods=["GET"])
-@limiter.limit("10 per minute; 30 per hour")
-def github_callback():  # noqa: PLR0911
-    code = request.args.get("code")
-    state = request.args.get("state")
-    if not code:
-        return jsonify({"ok": False, "error": "No code provided by GitHub."}), 400
-
-    expected_state = session.pop("github_oauth_state", None)
-    if not expected_state or not secrets.compare_digest(state or "", expected_state):
-        return jsonify({"ok": False, "error": "Invalid OAuth state."}), 400
-
-    if not os.environ.get("GITHUB_CLIENT_ID") or not os.environ.get("GITHUB_CLIENT_SECRET"):
-        return jsonify({"ok": False, "error": "GitHub OAuth not configured."}), 501
-
-    try:
-        access_token = _exchange_github_token(code)
-    except requests.RequestException as exc:
-        current_app.logger.warning("GitHub token exchange failed: %s", exc)
-        return jsonify({"ok": False, "error": "GitHub service unavailable."}), 503
-    if not access_token:
-        return jsonify({"ok": False, "error": "GitHub authentication failed."}), 401
-
-    github_user = _fetch_github_user(access_token)
-    if not github_user:
-        return jsonify({"ok": False, "error": "GitHub service unavailable."}), 503
-
-    github_id = str(github_user.get("id"))
-    primary_email = _fetch_primary_email(access_token)
-    if not primary_email:
-        return jsonify({"ok": False, "error": "GitHub account must have a verified email."}), 400
-
-    user = _find_or_create_github_user(github_id, primary_email.strip().lower())
-    if user is _PASSWORD_ACCOUNT_CONFLICT:
-        return jsonify({
-            "ok": False,
-            "error": (
-                "An account with that email already exists. "
-                "Sign in with your password instead."
-            ),
-        }), 403
-    if not user.is_active:
-        return jsonify({"ok": False, "error": "Account is disabled."}), 403
-
-    _, jwt_refresh = _make_tokens(user)
-    frontend_url = _allowed_frontend_origin()
-    response = make_response(redirect(frontend_url))
-    set_refresh_cookies(response, jwt_refresh)
     return response

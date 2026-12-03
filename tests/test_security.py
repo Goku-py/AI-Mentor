@@ -144,10 +144,11 @@ class TestInputValidation:
         r = client.post("/api/v1/analyze", json={"language": "python"})
         assert r.status_code == 400
 
-    def test_javascript_language_accepted(self, client):
-        """'javascript' is an accepted language value."""
+    def test_javascript_language_rejected(self, client):
+        """'javascript' is no longer a supported language value."""
         r = _analyze(client, "console.log('hi');", language="javascript")
-        assert r.status_code == 200
+        assert r.status_code == 400
+        assert "python, java, c, cpp" in r.get_json().get("error", "")
 
     def test_java_language_accepted(self, client):
         """'java' is an accepted language value (may return 422 if JDK not installed)."""

@@ -256,7 +256,7 @@ class TestLanguageAvailability:
         yield
         api_routes.AVAILABLE_TOOLS = original
 
-    @pytest.mark.parametrize("language", ["javascript", "java", "c", "cpp"])
+    @pytest.mark.parametrize("language", ["java", "c", "cpp"])
     def test_remote_runner_does_not_422_missing_tools(self, client, monkeypatch, language):
         """On Render only python exists locally; the gate must not fire."""
         monkeypatch.setenv("EXECUTION_RUNNER_URL", "http://runner:5001")
@@ -273,10 +273,17 @@ class TestLanguageAvailability:
     def test_local_mode_still_422_missing_tools(self, client, monkeypatch):
         """Without a runner, a missing toolchain is still an explicit 422."""
         monkeypatch.delenv("EXECUTION_RUNNER_URL", raising=False)
+        # Docker may be running on the dev machine; this test covers the
+        # no-sandbox path, so force the runtime probe to report unavailable.
+        monkeypatch.setattr(
+            api_routes,
+            "sandbox_runtime_status",
+            lambda: {"ok": False, "mode": "unavailable"},
+        )
         monkeypatch.setattr(
             api_routes,
             "verify_tools",
-            lambda: dict.fromkeys(["python", "javascript", "js", "java", "c", "cpp"], False),
+            lambda: dict.fromkeys(["python", "java", "c", "cpp"], False),
         )
         api_routes._refresh_tools()  # noqa: SLF001
         assert api_routes.AVAILABLE_TOOLS["java"] is False
@@ -290,104 +297,29 @@ class TestLanguageAvailability:
         assert "not installed" in json.loads(response.data)["error"]
 
 
-class TestHistoryEndpoint:
-    """Test DB-backed analyze history endpoint (requires JWT)."""
-
-    def test_history_requires_auth(self, client):
-        """GET /history returns 401 for unauthenticated requests."""
-        response = client.get("/api/v1/history")
-        assert response.status_code == 401
-
-    def test_history_empty_for_new_user(self, client, auth_headers):
-        """A newly registered user starts with an empty history."""
-        response = client.get("/api/v1/history", headers=auth_headers)
-        assert response.status_code == 200
-        data = response.get_json()
-        assert data["ok"] is True
-        assert data["history"] == []
-
-    def test_history_appends_on_analyze(self, client, auth_headers):
-        """Analyze call made with auth should appear in the user's history."""
-        client.post(
-            "/api/v1/analyze",
-            json={"code": 'print("hello world")', "language": "python"},
-            headers=auth_headers,
-        )
-
-        response = client.get("/api/v1/history", headers=auth_headers)
-        assert response.status_code == 200
-        data = response.get_json()
-        assert len(data["history"]) >= 1
-        # History is DESC (most recent first)
-        latest = data["history"][0]
-        assert "timestamp" in latest
-        assert latest["language"] == "python"
-        assert isinstance(latest["had_error"], bool)
-
-    def test_history_returns_at_most_10_entries(self, client, auth_headers):
-        """History endpoint returns at most 10 items regardless of how many are stored."""
-        for idx in range(12):
-            client.post(
-                "/api/v1/analyze",
-                json={"code": f"print({idx})", "language": "python"},
-                headers=auth_headers,
-            )
-
-        response = client.get("/api/v1/history", headers=auth_headers)
-        assert response.status_code == 200
-        data = response.get_json()
-        assert len(data["history"]) == 10
-
-    def test_history_delete_clears_entries(self, client, auth_headers):
-        """DELETE /history should remove all entries for the current user."""
-        client.post(
-            "/api/v1/analyze",
-            json={"code": 'print("to clear")', "language": "python"},
-            headers=auth_headers,
-        )
-
-        clear_response = client.delete("/api/v1/history", headers=auth_headers)
-        assert clear_response.status_code == 200
-        clear_data = clear_response.get_json()
-        assert clear_data["ok"] is True
-        assert clear_data["history"] == []
-
-        history_response = client.get("/api/v1/history", headers=auth_headers)
-        assert history_response.get_json()["history"] == []
-
-    def test_history_isolated_between_users(self, client):
-        """User A's history must not be visible to User B."""
-
-        def _login(email):
-            client.post("/api/v1/auth/register", json={"email": email, "password": "TestPass1!"})
-            resp = client.post(
-                "/api/v1/auth/login",
-                json={"email": email, "password": "TestPass1!"},
-            )
-            return {"Authorization": f"Bearer {resp.get_json()['access_token']}"}
-
-        headers_a = _login("user_a@example.local")
-        headers_b = _login("user_b@example.local")
-
-        # User A submits code
-        client.post(
-            "/api/v1/analyze",
-            json={"code": 'print("user_a")', "language": "python"},
-            headers=headers_a,
-        )
-
-        # User B's history must be empty
-        response = client.get("/api/v1/history", headers=headers_b)
-        assert response.get_json()["history"] == []
-
-
 class TestRootEndpoint:
     """Test root endpoint (serves the frontend SPA)."""
 
-    def test_root_endpoint_exists(self, client):
-        """Root endpoint returns 200, serving the built frontend's index.html."""
+    def test_root_endpoint_serves_index(self, client, tmp_path):
+        """Root serves index.html from the configured static folder.
+
+        The test does not depend on a committed dist/ build: CI runs the backend
+        suite before (or without) building the frontend.
+        """
+        (tmp_path / "index.html").write_text(
+            "<!doctype html><title>spa-test</title>", encoding="utf-8"
+        )
+        client.application.static_folder = str(tmp_path)
         response = client.get("/")
         assert response.status_code == 200
+        assert b"spa-test" in response.data
+
+        # Unknown client-side route boots the SPA; unknown API path stays 404.
+        spa = client.get("/some-client-route")
+        assert spa.status_code == 200
+        assert b"spa-test" in spa.data
+        assert client.get("/api/v1/nope").status_code == 404
+        assert client.get("/missing.js").status_code == 404
 
 
 class TestCORSHeaders:
@@ -400,11 +332,13 @@ class TestCORSHeaders:
             headers={
                 "Origin": "http://localhost:5173",
                 "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "X-CSRF-TOKEN",
             },
         )
         assert response.status_code == 200
         assert response.headers.get("Access-Control-Allow-Origin") == "http://localhost:5173"
         assert "POST" in response.headers.get("Access-Control-Allow-Methods", "")
+        assert "X-CSRF-TOKEN" in response.headers.get("Access-Control-Allow-Headers", "")
 
 
 class TestDebugSecurityEndpoints:

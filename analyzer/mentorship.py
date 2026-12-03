@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from app_pkg.security.middleware import SECURITY_METRICS, _add_metric
+from analyzer.metrics import SECURITY_METRICS, _add_metric
 
 _logger = logging.getLogger(__name__)
 
@@ -24,6 +24,42 @@ def _get_valid_gemini_api_key() -> str | None:
     if not api_key or api_key == "YOUR_API_KEY_HERE":
         return None
     return api_key
+
+NVIDIA_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_DEFAULT_MODEL = "minimaxai/minimax-m3.1-flash"
+
+_NVIDIA_PLACEHOLDER_API_KEYS = frozenset({
+    "YOUR_API_KEY_HERE",
+    "YOUR_NVIDIA_API_KEY",
+    "nvapi-YOUR_API_KEY_HERE",
+})
+
+
+def _get_valid_nvidia_api_key() -> str | None:
+    api_key = (os.environ.get("NVIDIA_API_KEY") or "").strip()
+    api_key = api_key.strip("\"'").strip()
+    if not api_key or api_key in _NVIDIA_PLACEHOLDER_API_KEYS:
+        return None
+    return api_key
+
+
+def _extract_nvidia_text(response_json: dict[str, Any]) -> str | None:
+    if not isinstance(response_json, dict):
+        return None
+    choices = response_json.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return None
+    first = choices[0]
+    if not isinstance(first, dict):
+        return None
+    message = first.get("message")
+    if not isinstance(message, dict):
+        return None
+    content = message.get("content")
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    return None
+
 
 def _extract_gemini_text(response_json: dict[str, Any]) -> str | None:
     candidates = response_json.get("candidates")
@@ -122,6 +158,14 @@ def _increment_ai_quota() -> None:
 _AI_MENTOR_CACHE: OrderedDict = OrderedDict()
 _AI_MENTOR_CACHE_SIZE = 500
 
+
+def _cache_mentorship(cache_key: str, text: str) -> None:
+    """Store a hint and evict the oldest entry past the size cap."""
+    _AI_MENTOR_CACHE[cache_key] = text
+    if len(_AI_MENTOR_CACHE) > _AI_MENTOR_CACHE_SIZE:
+        _AI_MENTOR_CACHE.popitem(last=False)
+
+
 MAX_AI_CODE_CHARS = 10000
 
 _MENTOR_PROMPTS = (
@@ -200,16 +244,145 @@ def _ai_cache_key(code: str, language: str, error_context: str) -> str:
     return hashlib.sha256(key_str.encode("utf-8")).hexdigest()
 
 
+async def _get_nvidia_mentorship(prompt: str, cache_key: str) -> str:
+    """Ask NVIDIA Build (OpenAI-compatible) for a hint; returns text or a stable error code."""
+    api_key = _get_valid_nvidia_api_key()
+    if not api_key:
+        return "AI_MENTOR_DISABLED"
+    base_url = (os.environ.get("NVIDIA_BASE_URL") or "").strip().rstrip("/")
+    if not base_url:
+        base_url = NVIDIA_DEFAULT_BASE_URL
+    model = (os.environ.get("NVIDIA_MODEL") or "").strip() or NVIDIA_DEFAULT_MODEL
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.2,
+        "max_tokens": 500,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+            response = await client.post(
+                f"{base_url}/chat/completions", json=payload, headers=headers,
+            )
+    except httpx.RequestError:
+        _logger.exception("NVIDIA network error")
+        return "AI_MENTOR_API_ERROR"
+    if response.status_code == 429:
+        _logger.warning("NVIDIA rate limited (429)")
+        return "AI_MENTOR_QUOTA_EXCEEDED"
+    if response.status_code < 200 or response.status_code >= 300:
+        _logger.error("NVIDIA unexpected status: %s", response.status_code)
+        return "AI_MENTOR_API_ERROR"
+    try:
+        parsed = json.loads(response.text)
+    except json.JSONDecodeError:
+        preview = response.text[:180].replace("\n", " ")
+        _logger.exception("NVIDIA JSON decode failed. body_preview=%s", preview)
+        return "AI_MENTOR_BAD_RESPONSE"
+    feedback_text = _extract_nvidia_text(parsed)
+    if not feedback_text:
+        return "AI_MENTOR_BAD_RESPONSE"
+    _cache_mentorship(cache_key, feedback_text)
+    return feedback_text
+
+
+async def _get_gemini_mentorship(prompt: str, cache_key: str, api_key: str) -> str:
+    """Ask Gemini for a hint; returns text or a stable error code."""
+    gemini_model = (os.environ.get("GEMINI_MODEL") or "").strip()
+    if gemini_model.lower() in {"", "default"}:
+        gemini_model = "gemini-2.5-flash"
+    endpoint = (
+        "https://generativelanguage.googleapis.com/v1beta/"
+        f"models/{urllib.parse.quote_plus(gemini_model)}:generateContent"
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+    }
+    _max_retries = 3
+    deadline = asyncio.get_running_loop().time() + 30
+    status_code = 0
+    raw_body = ""
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+        for _attempt in range(_max_retries):
+            if asyncio.get_running_loop().time() > deadline:
+                break
+            try:
+                response = await client.post(
+                    endpoint, json=payload, headers={"X-Goog-Api-Key": api_key},
+                )
+                status_code = response.status_code
+                raw_body = response.text
+                if status_code == 429 and _attempt < _max_retries - 1:
+                    backoff = 2**_attempt
+                    if asyncio.get_running_loop().time() + backoff > deadline:
+                        _logger.warning(
+                            "Gemini rate limited (429); no retry budget left. "
+                            "aborting retries.",
+                        )
+                        break
+                    _logger.warning(
+                        "Gemini rate limited (429). Retrying in %ds...", backoff,
+                    )
+                    await asyncio.sleep(backoff)
+                    continue
+                break
+            except httpx.RequestError:
+                backoff = 2**_attempt
+                if (
+                    _attempt >= _max_retries - 1
+                    or asyncio.get_running_loop().time() + backoff > deadline
+                ):
+                    _logger.exception("Gemini network error")
+                    return "AI_MENTOR_API_ERROR"
+                _logger.warning("Gemini network error. Retrying in %ds...", backoff)
+                await asyncio.sleep(backoff)
+    if status_code < 200 or status_code >= 300:
+        _logger.error("Gemini unexpected status: %s", status_code)
+        return _map_gemini_http_error(status_code, raw_body, "")
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError:
+        preview = raw_body[:180].replace("\n", " ")
+        _logger.exception("Gemini JSON decode failed. body_preview=%s", preview)
+        return "AI_MENTOR_BAD_RESPONSE"
+    feedback_text = _extract_gemini_text(parsed)
+    try:
+        usage = parsed.get("usageMetadata", {})
+        if usage:
+            total_tokens = int(usage.get("totalTokenCount", 0))
+            _add_metric("ai_mentor_tokens_used", total_tokens)
+            _logger.info(
+                "gemini_api_usage",
+                extra={
+                    "prompt_tokens": usage.get("promptTokenCount", 0),
+                    "candidates_tokens": usage.get("candidatesTokenCount", 0),
+                    "total_tokens": total_tokens,
+                },
+            )
+    except (KeyError, TypeError, AttributeError) as e:
+        _logger.warning("Failed to parse usageMetadata", exc_info=e)
+    if feedback_text:
+        _cache_mentorship(cache_key, feedback_text)
+        return feedback_text
+    return "AI_MENTOR_BAD_RESPONSE"
+
+
 async def _get_ai_mentorship(
     code: str,
     language: str,
     execution: dict,
     issues: list[dict],
 ) -> str:
+    # Provider order: NVIDIA Build first, Gemini as fallback.
     if _check_ai_quota():
         return "AI_MENTOR_QUOTA_EXCEEDED"
-    api_key = _get_valid_gemini_api_key()
-    if not api_key:
+    nvidia_key = _get_valid_nvidia_api_key()
+    gemini_key = _get_valid_gemini_api_key()
+    if not nvidia_key and not gemini_key:
         return "AI_MENTOR_DISABLED"
     try:
         error_context, all_errors = _build_error_context(execution, issues)
@@ -220,85 +393,29 @@ async def _get_ai_mentorship(
                 _AI_MENTOR_CACHE[cache_key] = res
                 return res
             prompt = _build_mentor_prompt(code, language, error_context)
-            gemini_model = (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
-            endpoint = (
-                "https://generativelanguage.googleapis.com/v1beta/"
-                f"models/{urllib.parse.quote_plus(gemini_model)}:generateContent"
-            )
-            payload = {
-                "contents": [{"parts": [{"text": prompt}]}],
-            }
+            # One quota increment per logical call, whichever providers are tried.
             _increment_ai_quota()
-            _max_retries = 3
-            deadline = asyncio.get_running_loop().time() + 30
-            status_code = 0
-            raw_body = ""
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-                for _attempt in range(_max_retries):
-                    if asyncio.get_running_loop().time() > deadline:
-                        break
-                    try:
-                        response = await client.post(
-                            endpoint, json=payload, headers={"X-Goog-Api-Key": api_key},
-                        )
-                        status_code = response.status_code
-                        raw_body = response.text
-                        if status_code == 429 and _attempt < _max_retries - 1:
-                            backoff = 2**_attempt
-                            if asyncio.get_running_loop().time() + backoff > deadline:
-                                _logger.warning(
-                                    "Gemini rate limited (429); no retry budget left. "
-                                    "aborting retries.",
-                                )
-                                break
-                            _logger.warning(
-                                "Gemini rate limited (429). Retrying in %ds...", backoff,
-                            )
-                            await asyncio.sleep(backoff)
-                            continue
-                        break
-                    except httpx.RequestError:
-                        backoff = 2**_attempt
-                        if (
-                            _attempt >= _max_retries - 1
-                            or asyncio.get_running_loop().time() + backoff > deadline
-                        ):
-                            _logger.exception("Gemini network error")
-                            return "AI_MENTOR_API_ERROR"
-                        _logger.warning("Gemini network error. Retrying in %ds...", backoff)
-                        await asyncio.sleep(backoff)
-            if status_code < 200 or status_code >= 300:
-                _logger.error("Gemini unexpected status: %s", status_code)
-                return _map_gemini_http_error(status_code, raw_body, "")
-            try:
-                parsed = json.loads(raw_body)
-            except json.JSONDecodeError:
-                preview = raw_body[:180].replace("\n", " ")
-                _logger.exception("Gemini JSON decode failed. body_preview=%s", preview)
-                return "AI_MENTOR_BAD_RESPONSE"
-            feedback_text = _extract_gemini_text(parsed)
-            try:
-                usage = parsed.get("usageMetadata", {})
-                if usage:
-                    total_tokens = int(usage.get("totalTokenCount", 0))
-                    _add_metric("ai_mentor_tokens_used", total_tokens)
-                    _logger.info(
-                        "gemini_api_usage",
-                        extra={
-                            "prompt_tokens": usage.get("promptTokenCount", 0),
-                            "candidates_tokens": usage.get("candidatesTokenCount", 0),
-                            "total_tokens": total_tokens,
-                        },
-                    )
-            except (KeyError, TypeError, AttributeError) as e:
-                _logger.warning("Failed to parse usageMetadata", exc_info=e)
-            if feedback_text:
-                _AI_MENTOR_CACHE[cache_key] = feedback_text
-                if len(_AI_MENTOR_CACHE) > _AI_MENTOR_CACHE_SIZE:
-                    _AI_MENTOR_CACHE.popitem(last=False)
-                return feedback_text
-            return "AI_MENTOR_BAD_RESPONSE"
+            nvidia_error = None
+            if nvidia_key:
+                nvidia_result = await _get_nvidia_mentorship(prompt, cache_key)
+                if not nvidia_result.startswith("AI_MENTOR_"):
+                    return nvidia_result
+                nvidia_error = nvidia_result
+                if not gemini_key:
+                    return nvidia_error
+            gemini_result = await _get_gemini_mentorship(prompt, cache_key, gemini_key)
+            if not gemini_result.startswith("AI_MENTOR_"):
+                return gemini_result
+            if nvidia_error is None:
+                # Gemini-only deployment: keep its own mapped failure code.
+                return gemini_result
+            if (
+                nvidia_error == "AI_MENTOR_QUOTA_EXCEEDED"
+                and gemini_result == "AI_MENTOR_QUOTA_EXCEEDED"
+            ):
+                return "AI_MENTOR_QUOTA_EXCEEDED"
+            return "AI_MENTOR_API_ERROR"
     except Exception as exc:
-        _logger.exception("Unexpected Gemini error type=%s", type(exc).__name__)
+        _logger.exception("Unexpected AI mentor error type=%s", type(exc).__name__)
         return "AI_MENTOR_API_ERROR"
     return "LOOKS_GOOD"

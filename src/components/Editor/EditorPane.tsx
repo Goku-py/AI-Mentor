@@ -47,9 +47,7 @@ export default function EditorPane({
           ? Prism.languages.cpp || Prism.languages.clike
           : language === "java"
             ? Prism.languages.java || Prism.languages.clike
-            : language === "javascript"
-              ? Prism.languages.javascript
-              : Prism.languages.python;
+            : Prism.languages.python;
       setHighlighted(
         grammar ? Prism.highlight(code, grammar, language) : escapeHtml(code),
       );

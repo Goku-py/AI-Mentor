@@ -9,7 +9,13 @@ let _nextId = 0;
 let _globalSetToasts: ((updater: (prev: ToastMessage[]) => ToastMessage[]) => void) | null = null;
 
 export function showToast(text: string) {
-  _globalSetToasts?.((prev) => [...prev, { id: ++_nextId, text }]);
+  const id = ++_nextId;
+  _globalSetToasts?.((prev) => [...prev, { id, text }]);
+  // One timer per toast, not one per render. The old per-item effect depended
+  // on an inline onDone callback, so every new toast restarted every timer.
+  setTimeout(() => {
+    _globalSetToasts?.((prev) => prev.filter((t) => t.id !== id));
+  }, 3000);
 }
 
 export default function ToastContainer() {
@@ -23,21 +29,10 @@ export default function ToastContainer() {
   return (
     <div className="toast-container" aria-live="polite">
       {toasts.map((t) => (
-        <ToastItem key={t.id} toast={t} onDone={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))} />
+        <div key={t.id} className="toast" role="status">
+          {t.text}
+        </div>
       ))}
-    </div>
-  );
-}
-
-function ToastItem({ toast, onDone }: { toast: ToastMessage; onDone: () => void }) {
-  useEffect(() => {
-    const timer = setTimeout(onDone, 3000);
-    return () => clearTimeout(timer);
-  }, [onDone]);
-
-  return (
-    <div className="toast" role="status">
-      {toast.text}
     </div>
   );
 }

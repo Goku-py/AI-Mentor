@@ -32,12 +32,16 @@ export default function App() {
     onUnauthenticated: auth.handleUnauthenticated,
   });
 
-  const { setShowAuthModal, setAuthTab, setAuthError } = auth;
+  const { setShowAuthModal, setAuthTab, setAuthError, setAuthForm, authForm } = auth;
   const { fileInputRef, handleLanguageChange: setLanguage } = code;
 
   // Stable identities: fresh inline arrows on every render would defeat
   // React.memo on Toolbar and re-trigger prop-dependent effects elsewhere.
-  const handleAuthModalClose = useCallback(() => setShowAuthModal(false), [setShowAuthModal]);
+  const handleAuthModalClose = useCallback(() => {
+    setShowAuthModal(false);
+    // Do not keep a typed password in memory after the modal closes.
+    setAuthForm({ ...authForm, password: "" });
+  }, [setShowAuthModal, setAuthForm, authForm]);
   const handleAuthTabChange = useCallback((tab: "login" | "register") => {
     setAuthTab(tab);
     setAuthError("");
@@ -54,7 +58,30 @@ export default function App() {
     return (
       <ErrorBoundary>
         <a className="skip-link" href="#main-content">Skip to content</a>
+        <ToastContainer />
         <div className="app-container">
+          {auth.showAuthModal && (
+            <AuthModal
+              authTab={auth.authTab}
+              authForm={auth.authForm}
+              authError={auth.authError}
+              authLoading={auth.authLoading}
+              onClose={handleAuthModalClose}
+              onTabChange={handleAuthTabChange}
+              onFormChange={auth.setAuthForm}
+              onSubmit={auth.handleAuthSubmit}
+            />
+          )}
+          <input
+            type="file"
+            accept=".py,.java,.c,.cpp,.cc,.cxx"
+            className="sr-only"
+            tabIndex={-1}
+            ref={code.fileInputRef}
+            onChange={code.handleFileChange}
+            aria-hidden="true"
+            aria-label="Upload code file"
+          />
           <Toolbar
             canRun={Boolean(code.code.trim())}
             language={code.language}
@@ -101,7 +128,7 @@ export default function App() {
 
         <input
           type="file"
-          accept=".py,.js,.java,.c,.cpp,.cc,.cxx"
+          accept=".py,.java,.c,.cpp,.cc,.cxx"
           className="sr-only"
           tabIndex={-1}
           ref={code.fileInputRef}

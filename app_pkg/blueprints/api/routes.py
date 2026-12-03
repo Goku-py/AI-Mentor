@@ -5,7 +5,6 @@ Endpoints (all prefixed /api/v1):
   GET  /health
   GET  /tools
   GET  /csrf-token
-  GET|DELETE /history
   POST /analyze
 """
 
@@ -40,8 +39,7 @@ api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-ALLOWED_LANGUAGES = {"python", "javascript", "js", "java", "c", "cpp", "c++"}
-SESSION_HISTORY_MAX_RETURNED = 10
+ALLOWED_LANGUAGES = {"python", "java", "c", "cpp", "c++"}
 MAX_ANALYZE_CONCURRENCY = max(1, int(os.environ.get("MAX_ANALYZE_CONCURRENCY", "4")))
 _ANALYZE_SEMAPHORE = threading.BoundedSemaphore(value=MAX_ANALYZE_CONCURRENCY)
 
@@ -52,9 +50,18 @@ AVAILABLE_TOOLS: dict = {}
 def _refresh_tools() -> None:
     global AVAILABLE_TOOLS  # noqa: PLW0603
     tools = verify_tools()
-    # The runner VM owns the toolchains; the probe result describes the API host,
-    # so ignore it (only python survives there) and 422 at /analyze.
-    AVAILABLE_TOOLS = dict.fromkeys(tools, True) if execution_is_remote() else tools
+    # The runner VM owns the toolchains, and a local Docker sandbox runs code
+    # inside the pinned images; in both cases the probe result describes the
+    # API host (only python survives there), so gating /analyze on it would 422
+    # languages that the sandbox can execute. Keep host detection otherwise.
+    if execution_is_remote():
+        AVAILABLE_TOOLS = dict.fromkeys(tools, True)
+        return
+    sandbox = sandbox_runtime_status()
+    if sandbox.get("ok") and sandbox.get("mode") == "docker":
+        AVAILABLE_TOOLS = dict.fromkeys(tools, True)
+        return
+    AVAILABLE_TOOLS = tools
 
 
 def _metrics_access_allowed() -> bool:
@@ -207,27 +214,6 @@ def get_csrf_token():
     return response, 200
 
 
-@api_bp.route("/history", methods=["GET", "DELETE"])
-@jwt_required()
-def history():
-    user_id = coerce_jwt_identity(get_jwt_identity())
-    if user_id is None:
-        return jsonify({"ok": False, "error": "Invalid authentication token."}), 401
-
-    if request.method == "DELETE":
-        AuditLog.query.filter_by(user_id=user_id).delete()
-        db.session.commit()
-        return jsonify({"ok": True, "history": []}), 200
-
-    logs = (
-        AuditLog.query.filter_by(user_id=user_id)
-        .order_by(AuditLog.timestamp.desc())
-        .limit(SESSION_HISTORY_MAX_RETURNED)
-        .all()
-    )
-    return jsonify({"ok": True, "history": [log.to_dict() for log in logs]}), 200
-
-
 @api_bp.route("/analyze", methods=["POST"])
 @csrf.exempt
 @jwt_required(optional=True)
@@ -252,7 +238,7 @@ def analyze():  # noqa: C901, PLR0911, PLR0912, PLR0915
             {
                 "success": False,
                 "output": "",
-                "error": "Invalid language. Supported values: python, javascript, java, c, cpp.",
+                "error": "Invalid language. Supported values: python, java, c, cpp.",
                 "meta": {"language": language_for_history},
             },
         ), 400

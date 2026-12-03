@@ -13,13 +13,16 @@ VALID_ROLES: frozenset = frozenset({"student", "teacher", "admin"})
 
 
 class User(db.Model):
-    """A registered user account."""
+    """A registered user account.
+
+    GitHub OAuth was removed; migration 8e4a1c7d2f90 drops the legacy
+    ``users.github_id`` column from existing databases.
+    """
 
     __tablename__ = "users"
 
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(254), unique=True, nullable=False, index=True)
-    github_id = db.Column(db.String(100), unique=True, nullable=True, index=True)
     password_hash = db.Column(db.String(256), nullable=True)
     role = db.Column(db.String(20), nullable=False, default="student")
     created_at = db.Column(

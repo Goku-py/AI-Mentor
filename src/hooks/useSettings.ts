@@ -1,23 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-
-// Safari private mode throws SecurityError on every localStorage access, and a
-// throw during a useState initialiser escapes the ErrorBoundary (it is below
-// it in the tree) — the page would just go blank. Every access is guarded.
-function readStorage(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStorage(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* storage unavailable or full — settings just do not persist */
-  }
-}
+import { readStorage, writeStorage } from "../utils/storage";
 
 export interface UseSettingsReturn {
   fontSize: number;

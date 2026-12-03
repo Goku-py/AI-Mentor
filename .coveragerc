@@ -14,8 +14,8 @@ omit =
     setup.sh
 
 [report]
-# Measured total is 68% (rising as the suite grows). Floor sits well below it
-# so the gate catches regressions without failing CI on day one.
+# Measured total is ~72% (rising as the suite grows). Floor sits below it so the
+# gate catches regressions without failing CI on unrelated changes.
 fail_under = 58
 show_missing = True
 skip_covered = False

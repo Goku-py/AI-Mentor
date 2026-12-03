@@ -79,7 +79,7 @@ const aiFailureCases = [
   {
     status: "api_error",
     feedback: "AI_MENTOR_API_ERROR",
-    text: "AI Mentor could not reach Gemini.",
+    text: "AI Mentor could not reach its AI provider.",
   },
   {
     status: "quota_exceeded",
@@ -93,14 +93,15 @@ const aiFailureCases = [
   },
 ];
 
-test("language switch changes code and runs the new language", async ({ page }) => {
+test("language switch preserves code and runs the selected language", async ({ page }) => {
   await page.goto("/");
   const editor = page.locator("textarea.code-textarea");
 
   await expect(editor).toHaveValue(/print\("Hello World!"\)/);
 
-  await page.getByLabel("Select programming language").selectOption("javascript");
-  await expect(editor).toHaveValue(/console.log\("Hello World!"\)/);
+  await page.getByLabel("Select programming language").selectOption("java");
+  // Switching language must not discard the user's document.
+  await expect(editor).toHaveValue(/print\("Hello World!"\)/);
 
   await page.route("**/api/v1/analyze", async (route) => {
     await route.fulfill({
@@ -109,9 +110,9 @@ test("language switch changes code and runs the new language", async ({ page }) 
       body: JSON.stringify(
         analyzeResponse(
           {
-            language: "javascript",
+            language: "java",
             issues: [],
-            execution: { stdout: "JS output\n", stderr: "", returncode: 0 },
+            execution: { stdout: "Java output\n", stderr: "", returncode: 0 },
             ai_mentor_feedback: "",
             ai_mentor_status: "ok",
           },
@@ -121,7 +122,22 @@ test("language switch changes code and runs the new language", async ({ page }) 
   });
 
   await page.getByRole("button", { name: "Run" }).click();
-  await expect(page.getByText("JS output")).toBeVisible();
+  await expect(page.getByText("Java output")).toBeVisible();
+});
+
+test("editor draft survives a reload", async ({ page }) => {
+  await page.goto("/");
+  const editor = page.locator("textarea.code-textarea");
+  await editor.click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type('print("draft survives")');
+
+  await page.getByLabel("Select programming language").selectOption("java");
+  await page.waitForTimeout(400); // debounced localStorage write
+  await page.reload();
+
+  await expect(editor).toHaveValue('print("draft survives")');
+  await expect(page.getByLabel("Select programming language")).toHaveValue("java");
 });
 
 test("file upload shows toast for unsupported file type", async ({ page }) => {

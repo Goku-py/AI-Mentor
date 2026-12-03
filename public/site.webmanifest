@@ -1,7 +1,7 @@
 {
   "name": "AI Code Mentor",
   "short_name": "Code Mentor",
-  "description": "Run Python, JavaScript, Java, C & C++ in browser with AI mentor feedback.",
+  "description": "Run Python, Java, C & C++ in browser with AI mentor feedback.",
   "lang": "en",
   "dir": "ltr",
   "scope": "/",
