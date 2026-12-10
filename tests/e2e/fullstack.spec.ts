@@ -15,7 +15,11 @@ test.describe("full-stack (real backend via Vite proxy)", () => {
     expect(body.status).toBeDefined();
   });
 
-  test("editor loads and runs Python against real API", async ({ page }) => {
+  test("editor loads and runs Python against real API", async ({ page, request }) => {
+    const health = await request.get("/api/v1/health");
+    const healthBody = await health.json();
+    test.skip(!healthBody.sandbox?.ok, "The backend has no available code execution sandbox.");
+
     await page.goto("/");
     await expect(page.getByText("AI Code Mentor")).toBeVisible();
     await page.getByRole("button", { name: "Run" }).click();

@@ -93,15 +93,20 @@ const aiFailureCases = [
   },
 ];
 
-test("language switch preserves code and runs the selected language", async ({ page }) => {
+test("language switch loads the language starter and keeps separate drafts", async ({ page }) => {
   await page.goto("/");
   const editor = page.locator("textarea.code-textarea");
 
   await expect(editor).toHaveValue(/print\("Hello World!"\)/);
+  await editor.fill('print("my Python draft")');
 
   await page.getByLabel("Select programming language").selectOption("java");
-  // Switching language must not discard the user's document.
-  await expect(editor).toHaveValue(/print\("Hello World!"\)/);
+  await expect(editor).toHaveValue(/public class Main/);
+
+  await page.getByLabel("Select programming language").selectOption("python");
+  await expect(editor).toHaveValue('print("my Python draft")');
+  await page.getByLabel("Select programming language").selectOption("java");
+  await expect(editor).toHaveValue(/public class Main/);
 
   await page.route("**/api/v1/analyze", async (route) => {
     await route.fulfill({
@@ -128,15 +133,16 @@ test("language switch preserves code and runs the selected language", async ({ p
 test("editor draft survives a reload", async ({ page }) => {
   await page.goto("/");
   const editor = page.locator("textarea.code-textarea");
+  await page.getByLabel("Select programming language").selectOption("java");
+  await expect(editor).toHaveValue(/public class Main/);
   await editor.click();
   await page.keyboard.press("Control+A");
-  await page.keyboard.type('print("draft survives")');
+  await page.keyboard.type('public class Main {\n    public static void main(String[] args) {\n        System.out.println("draft survives");\n    }\n}');
 
-  await page.getByLabel("Select programming language").selectOption("java");
   await page.waitForTimeout(400); // debounced localStorage write
   await page.reload();
 
-  await expect(editor).toHaveValue('print("draft survives")');
+  await expect(editor).toHaveValue(/draft survives/);
   await expect(page.getByLabel("Select programming language")).toHaveValue("java");
 });
 
