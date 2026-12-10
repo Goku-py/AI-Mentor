@@ -184,10 +184,12 @@ class TestSecurityHeaders:
 class TestDebugEndpointSecurity:
     """Debug endpoints must not leak sensitive info and must be disabled in production."""
 
-    def test_debug_gemini_status_does_not_leak_key_prefix(self, client):
+    def test_debug_groq_status_does_not_leak_key_prefix(self, client, monkeypatch):
         """The api_key_prefix field must not appear in the response."""
-        r = client.get("/api/v1/debug/gemini-status")
+        monkeypatch.delenv("GROQ_API_KEY", raising=False)
+        r = client.get("/api/v1/debug/groq-status")
         data = r.get_json()
+        assert data["status"] == "key_missing"
         assert "api_key_prefix" not in data, (
             "api_key_prefix leaks credential info"
         )
@@ -204,7 +206,7 @@ class TestDebugEndpointSecurity:
         app = create_app("production")
         with app.test_client() as c:
             r = c.get(
-                "/api/v1/debug/gemini-status",
+                "/api/v1/debug/groq-status",
                 environ_overrides={"wsgi.url_scheme": "https"},
             )
             assert r.status_code == 404, (

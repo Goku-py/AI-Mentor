@@ -29,7 +29,7 @@ from analyzer import (
     sandbox_runtime_status,
     verify_tools,
 )
-from analyzer.mentorship import gemini_model_name
+from analyzer.mentorship import groq_model_name
 from app_pkg.extensions import csrf, db, limiter
 from app_pkg.observability import APP_START_TIME, APP_VERSION
 from app_pkg.security.middleware import SECURITY_METRICS, _add_metric, contains_abuse_pattern
@@ -144,13 +144,13 @@ def health():
             "mode": sandbox_status.get("mode"),
         },
         "available_tools": AVAILABLE_TOOLS,
-        "ai_mentor_enabled": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
+        "ai_mentor_enabled": bool((os.environ.get("GROQ_API_KEY") or "").strip()),
         "ai_providers": {
-            "gemini": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
+            "groq": bool((os.environ.get("GROQ_API_KEY") or "").strip()),
         },
-        "ai_model": gemini_model_name(),
+        "ai_model": groq_model_name(),
         "ai_key_fingerprints": {
-            "gemini": _key_fingerprint("GEMINI_API_KEY"),
+            "groq": _key_fingerprint("GROQ_API_KEY"),
         },
     }
     return jsonify(payload)

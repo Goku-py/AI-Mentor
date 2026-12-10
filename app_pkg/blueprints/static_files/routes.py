@@ -41,7 +41,12 @@ def legacy_tools():
 
 @static_bp.route("/debug/gemini-status")
 def legacy_debug_gemini_status():
-    return redirect("/api/v1/debug/gemini-status", code=301)
+    return redirect("/api/v1/debug/groq-status", code=301)
+
+
+@static_bp.route("/debug/groq-status")
+def legacy_debug_groq_status():
+    return redirect("/api/v1/debug/groq-status", code=301)
 
 
 @static_bp.route("/analyze", methods=["POST"])

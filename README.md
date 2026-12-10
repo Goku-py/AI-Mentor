@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![Flask](https://img.shields.io/badge/Flask-3.x-000000?style=for-the-badge&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
-[![Gemini](https://img.shields.io/badge/Google%20Gemini-AI%20Powered-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
+[![Groq](https://img.shields.io/badge/Groq-AI%20Powered-4285F4?style=for-the-badge)](https://groq.com/)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-ai--mentor--tech.vercel.app-brightgreen?style=for-the-badge)](https://ai-mentor-tech.vercel.app)
 
 > AI Code Mentor is a coding practice tool for students. Write code, run it, and
@@ -21,7 +21,7 @@
 | Feature | Notes |
 |---|---|
 | 4 languages | Python, Java, C, C++ |
-| AI hints | Google Gemini; quota/outage states surfaced |
+| AI hints | Groq; quota/outage states surfaced |
 | Light/dark mode | Persisted; first paint is pre-resolved to avoid a flash |
 | Syntax highlighting | Prism, loaded per language |
 | Accounts | None; anonymous use with a local draft cache |
@@ -30,8 +30,9 @@
 
 ## Quick start
 
-Requirements: Python 3.11+, Node.js 22+, and a Google Gemini API key from
-<https://aistudio.google.com/app/apikey>.
+Requirements: Python 3.11+, Node.js 22+, and a Groq API key from
+<https://console.groq.com/keys> for AI feedback. The app can run without a
+Groq key, but the AI Mentor panel will be disabled.
 
 ```bash
 git clone https://github.com/Goku-py/AI-Mentor.git
@@ -39,10 +40,12 @@ cd AI-Mentor
 python -m venv .venv
 # Windows: .\.venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt -r requirements-dev.txt
 npm install
-copy .env.example .env      # macOS/Linux: cp .env.example .env
+python -m pip install -r requirements.txt -r requirements-dev.txt
 ```
+
+Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell;
+`cp .env.example .env` on macOS/Linux).
 
 `.env` is local and gitignored. Editing `.env.example` does **not** update an
 existing `.env`; copy values manually after pulling config changes.
@@ -50,19 +53,36 @@ existing `.env`; copy values manually after pulling config changes.
 Put your key in `.env`:
 
 ```dotenv
-GEMINI_API_KEY=your_key_here
-GEMINI_MODEL=gemini-3.5-flash-lite
+GROQ_API_KEY=your_key_here
+GROQ_MODEL=llama-3.3-70b-versatile
 ```
 
-Create the database, then start both processes:
+Start the backend and frontend together:
 
 ```bash
-.venv\Scripts\python.exe -m flask db upgrade   # macOS/Linux: .venv/bin/python -m flask db upgrade
 npm run dev:full
 ```
 
 Open <http://localhost:5173>. `dev:full` also runs `flask db upgrade`, so a
 fresh clone does not need a manual migration step.
+
+`dev:full` picks a Python interpreter in this order: `PYTHON_BIN`, an existing
+`.venv`, an existing `.venv311`, then `python`/`python3` from PATH. It checks
+that Flask and python-dotenv are installed before starting. Local development
+uses `sqlite:///app.db` by default, avoiding migrations against a database
+configured only in `.env`. To use another database, set `DATABASE_URL` in the
+shell before running the command; set `DATABASE_URL_UNPOOLED` too if you need
+the direct Neon URL. If you want to use system Python, install the requirements
+into it first, or point `PYTHON_BIN`
+at an environment that already has them. For example, in PowerShell:
+
+```powershell
+$env:PYTHON_BIN = (Get-Command python).Source
+npm run dev:full
+```
+
+The backend loads `.env` when it starts. Set `GROQ_API_KEY` there and restart
+the backend after changing it to enable AI feedback.
 
 ### Code execution locally
 
@@ -102,7 +122,7 @@ app_pkg/                   Application factory, config, blueprints, security
 analyzer/                  Static checks, sandbox execution, error parsing
   core.py                  Execution orchestration (Docker / host / runner)
   errors.py                Python error explanations
-  mentorship.py            Gemini prompt, quota, cache
+  mentorship.py            Groq prompt, quota, cache
   metrics.py               In-process counters (shared with the runner)
 models_pkg/                User and AuditLog models
 migrations/                Alembic revisions
@@ -142,7 +162,7 @@ The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 1. `vercel.json` proxies `/api/*` to the Render backend URL. If that URL
    changes, update the proxy destination and CSP `connect-src` there.
 2. Set `SECRET_KEY`, `JWT_SECRET_KEY`, `WTF_CSRF_SECRET_KEY`,
-   `ALLOWED_ORIGINS`, `DATABASE_URL`, `GEMINI_API_KEY`, and `REDIS_URL` on Render.
+   `ALLOWED_ORIGINS`, `DATABASE_URL`, `GROQ_API_KEY`, and `REDIS_URL` on Render.
 3. Set `EXECUTION_RUNNER_URL` and `EXECUTION_RUNNER_SECRET` on Render; the runner
    refuses to start without the secret.
 4. Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the runner VM, firewall, and
@@ -153,6 +173,16 @@ The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 `Dockerfile` can also serve the built SPA and API from one container; the
 `flask db upgrade && gunicorn` command runs migrations at startup.
 
+For a single Linux host with Node.js and Python installed, `npm run start:prod`
+(also `npm start`) builds the frontend, applies database migrations, and starts
+Gunicorn serving the generated `dist/` SPA and Flask API from one process. It
+requires Gunicorn and production environment settings such as `SECRET_KEY`,
+`JWT_SECRET_KEY`, `WTF_CSRF_SECRET_KEY`, and `DATABASE_URL`; set `GROQ_API_KEY`
+to enable AI feedback. The existing Render Dockerfile continues to build the
+frontend into the image and start Gunicorn there. The recommended hosted
+architecture remains Vercel for the static frontend, Render for the API, and
+a separate runner VM for sandboxed execution.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -160,7 +190,7 @@ The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 | Blank page / connection refused | Is `npm run dev:full` still running? |
 | "Sandbox unavailable" | Start Docker, or set `HOST_EXECUTION_ENABLED=1` for local dev only |
 | Java/C/C++ says tool missing | Install the compiler or use the runner VM |
-| No AI hint | `GEMINI_API_KEY` is set with no extra spaces; check `/api/v1/debug/gemini-status` in development |
+| No AI hint | `GROQ_API_KEY` is set with no extra spaces; check `/api/v1/debug/groq-status` in development |
 | Session lost after reload | Refresh cookies require the `/auth/refresh` route and matching CSRF cookie; do not block cookies in the browser |
 | 502 from the API | The Render service is asleep, or the backend URL in `vercel.json` is stale |
 

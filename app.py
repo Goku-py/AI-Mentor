@@ -29,7 +29,7 @@ if __name__ == "__main__":
     print(f"   Port        : {port}")
     print("   Auth        : JWT (access=15m, refresh=30d)")
     print(f"   Tools       : {AVAILABLE_TOOLS}")
-    ai_status = "enabled" if os.environ.get("GEMINI_API_KEY") else "disabled (no GEMINI_API_KEY)"
+    ai_status = "enabled" if os.environ.get("GROQ_API_KEY") else "disabled (no GROQ_API_KEY)"
     print(f"   AI Mentor   : {ai_status}")
     print(f"\n   http://0.0.0.0:{port}\n")
 

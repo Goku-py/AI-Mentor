@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Prism from "prismjs";
 import Editor from "react-simple-code-editor";
 import { CodeIcon } from "../Icons";
+import "./EditorPane.css";
 
 function escapeHtml(unsafe: string): string {
   return unsafe
@@ -81,30 +82,39 @@ export default function EditorPane({
   }, [language]);
 
   return (
-    <section className="editor-pane" aria-label="Code editor">
-      <h2 className="pane-header">
-        <CodeIcon aria-hidden="true" /> Editor
-      </h2>
+    <section className="editor-pane editor-pane-modern" aria-label="Code editor">
+      <header className="editor-pane-heading">
+        <h2 className="editor-pane-title">
+          <CodeIcon aria-hidden="true" />
+          <span>Editor</span>
+        </h2>
+        <div className="editor-pane-meta">
+          <span className="editor-language-badge">{language.toUpperCase()}</span>
+          <span className="editor-shortcut-hint">
+            <span>Run code</span>
+            <kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Enter</kbd>
+          </span>
+        </div>
+      </header>
       <div
-        style={{
-          flex: 1,
-          overflowY: "auto",
-          overflowX: "auto",
-          backgroundColor: "var(--bg-color)",
-          minHeight: 0,
-          display: "flex",
-        }}
-        className="editor-container"
+        className="editor-container editor-code-viewport"
         role="group"
         aria-label={`Code editor, language ${language}`}
       >
-        <div className="line-numbers" aria-hidden="true" style={{ fontSize: fontSize + "px", minHeight: "100%" }}>
+        <div
+          className="line-numbers editor-line-numbers"
+          aria-hidden="true"
+          style={{ fontSize: fontSize + "px" }}
+        >
           {Array.from({ length: lineNumbers }, (_, i) => (
             <div key={i} style={{ height: "1.6em" }}>{i + 1}</div>
           ))}
         </div>
-        <div style={{ flex: 1, position: "relative", minHeight: 0 }} ref={editorWrapperRef}>
+        <div className="editor-surface" ref={editorWrapperRef}>
           <label htmlFor={textareaId} className="sr-only">Code editor</label>
+          <span id="editor-shortcut-description" className="sr-only">
+            Press Control plus Enter to run your code.
+          </span>
           <Editor
             value={code}
             onValueChange={(newCode: string) => {
@@ -118,12 +128,13 @@ export default function EditorPane({
             }}
             textareaId={textareaId}
             highlight={() => highlightWithErrorLine}
-            padding={24}
+            padding={18}
             style={{
               fontFamily: "var(--font-mono)",
               fontSize: fontSize,
               lineHeight: 1.6,
               minHeight: "100%",
+              width: "100%",
               whiteSpace: "pre",
             }}
             textareaClassName="code-textarea"

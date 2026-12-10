@@ -67,8 +67,8 @@ if (Test-Path '.env') {
     if (Test-Path '.env.example') {
         Copy-Item '.env.example' '.env'
         Write-Host "  ✓ Created .env from .env.example" -ForegroundColor Green
-        Write-Host "  ⚠ IMPORTANT: Edit .env and add your GEMINI_API_KEY" -ForegroundColor Yellow
-        Write-Host "     Get key from: https://makersuite.google.com/app/apikey" -ForegroundColor Gray
+        Write-Host "  ⚠ IMPORTANT: Edit .env and add your GROQ_API_KEY" -ForegroundColor Yellow
+        Write-Host "     Get key from: https://console.groq.com/keys" -ForegroundColor Gray
     } else {
         Write-Host "  ✗ .env.example not found!" -ForegroundColor Red
         exit 1
@@ -183,8 +183,8 @@ Write-Host "╚═════════════════════�
 
 Write-Host "`nNext steps:
 
-  1. Edit .env file and add your GEMINI_API_KEY
-     Get key from: https://makersuite.google.com/app/apikey
+  1. Edit .env file and add your GROQ_API_KEY
+     Get key from: https://console.groq.com/keys
 
   2. Start the Flask backend (in this terminal):
      .venv\Scripts\python.exe -m flask db upgrade

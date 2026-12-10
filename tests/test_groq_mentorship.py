@@ -1,4 +1,4 @@
-"""Gemini mentorship provider tests; every HTTP call is mocked."""
+"""Groq mentorship provider tests; every HTTP call is mocked."""
 
 import json
 
@@ -8,9 +8,8 @@ import pytest
 import analyzer.mentorship as mentorship
 
 _REAL_GET_AI_MENTORSHIP = mentorship._get_ai_mentorship  # noqa: SLF001
-
+GROQ_OK = {"choices": [{"message": {"content": "groq hint"}}]}
 EXECUTION = {"error": {"type": "ZeroDivisionError", "message": "division by zero", "line": 1}}
-GEMINI_OK = {"candidates": [{"content": {"parts": [{"text": "gemini hint"}]}}]}
 
 
 class _FakeResponse:
@@ -40,7 +39,7 @@ class _FakeClient:
 
 @pytest.fixture(autouse=True)
 def _isolate_keys(monkeypatch):
-    for name in ("GEMINI_API_KEY", "GEMINI_MODEL"):
+    for name in ("GROQ_API_KEY", "GROQ_MODEL"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -66,43 +65,44 @@ async def _mentor():
 
 
 def test_key_is_stripped_of_whitespace_and_quotes(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", '  "test-key"  ')
-    assert mentorship._get_valid_gemini_api_key() == "test-key"  # noqa: SLF001
+    monkeypatch.setenv("GROQ_API_KEY", '  "test-key"  ')
+    assert mentorship._get_valid_groq_api_key() == "test-key"  # noqa: SLF001
 
 
 def test_blank_and_placeholder_keys_are_rejected(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "   ")
-    assert mentorship._get_valid_gemini_api_key() is None  # noqa: SLF001
-    monkeypatch.setenv("GEMINI_API_KEY", "YOUR_API_KEY_HERE")
-    assert mentorship._get_valid_gemini_api_key() is None  # noqa: SLF001
+    monkeypatch.setenv("GROQ_API_KEY", "   ")
+    assert mentorship._get_valid_groq_api_key() is None  # noqa: SLF001
+    monkeypatch.setenv("GROQ_API_KEY", "YOUR_API_KEY_HERE")
+    assert mentorship._get_valid_groq_api_key() is None  # noqa: SLF001
 
 
 @pytest.mark.asyncio
 async def test_success_returns_content_and_caches(monkeypatch, quota):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    client = _use_client(monkeypatch, [_FakeResponse(body=GEMINI_OK)])
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    client = _use_client(monkeypatch, [_FakeResponse(body=GROQ_OK)])
 
     first = await _mentor()
     second = await _mentor()
 
-    assert first == "gemini hint"
+    assert first == "groq hint"
     assert second == first
     assert len(client.calls) == 1
     call = client.calls[0]
-    assert "gemini-3.5-flash-lite:generateContent" in call["url"]
-    assert call["headers"]["X-Goog-Api-Key"] == "test-key"
-    assert call["json"]["contents"][0]["parts"][0]["text"]
+    assert call["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert call["headers"]["Authorization"] == "Bearer test-key"
+    assert call["json"]["model"] == "llama-3.3-70b-versatile"
+    assert call["json"]["messages"][0]["content"]
     assert len(quota) == 1
 
 
 @pytest.mark.asyncio
-async def test_retired_model_uses_current_default(monkeypatch, quota):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
-    client = _use_client(monkeypatch, [_FakeResponse(body=GEMINI_OK)])
+async def test_configured_model_is_sent(monkeypatch, quota):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_MODEL", "llama-3.1-8b-instant")
+    client = _use_client(monkeypatch, [_FakeResponse(body=GROQ_OK)])
 
-    assert await _mentor() == "gemini hint"
-    assert "gemini-3.5-flash-lite:generateContent" in client.calls[0]["url"]
+    assert await _mentor() == "groq hint"
+    assert client.calls[0]["json"]["model"] == "llama-3.1-8b-instant"
 
 
 @pytest.mark.asyncio
@@ -111,13 +111,13 @@ async def test_429_retries_then_succeeds(monkeypatch, quota):
         return None
 
     monkeypatch.setattr(mentorship.asyncio, "sleep", _no_sleep)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     client = _use_client(
         monkeypatch,
-        [_FakeResponse(status_code=429, body={}), _FakeResponse(body=GEMINI_OK)],
+        [_FakeResponse(status_code=429, body={}), _FakeResponse(body=GROQ_OK)],
     )
 
-    assert await _mentor() == "gemini hint"
+    assert await _mentor() == "groq hint"
     assert len(client.calls) == 2
 
 
@@ -127,7 +127,7 @@ async def test_429_exhausted_returns_quota(monkeypatch, quota):
         return None
 
     monkeypatch.setattr(mentorship.asyncio, "sleep", _no_sleep)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     _use_client(monkeypatch, [_FakeResponse(status_code=429, body={})])
 
     assert await _mentor() == "AI_MENTOR_QUOTA_EXCEEDED"
@@ -135,10 +135,10 @@ async def test_429_exhausted_returns_quota(monkeypatch, quota):
 
 @pytest.mark.asyncio
 async def test_invalid_key_is_reported(monkeypatch, quota):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     _use_client(
         monkeypatch,
-        [_FakeResponse(status_code=400, body={"error": {"message": "API key not valid."}})],
+        [_FakeResponse(status_code=401, body={"error": {"message": "Invalid API key."}})],
     )
 
     assert await _mentor() == "AI_MENTOR_INVALID_KEY"
@@ -146,7 +146,7 @@ async def test_invalid_key_is_reported(monkeypatch, quota):
 
 @pytest.mark.asyncio
 async def test_malformed_response_is_bad_response(monkeypatch, quota):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     _use_client(monkeypatch, [_FakeResponse(text="not json at all")])
 
     assert await _mentor() == "AI_MENTOR_BAD_RESPONSE"
@@ -154,7 +154,7 @@ async def test_malformed_response_is_bad_response(monkeypatch, quota):
 
 @pytest.mark.asyncio
 async def test_5xx_is_api_error(monkeypatch, quota):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     _use_client(monkeypatch, [_FakeResponse(status_code=500, body={})])
 
     assert await _mentor() == "AI_MENTOR_API_ERROR"
@@ -162,7 +162,7 @@ async def test_5xx_is_api_error(monkeypatch, quota):
 
 @pytest.mark.asyncio
 async def test_no_key_returns_disabled_without_calling(monkeypatch, quota):
-    client = _use_client(monkeypatch, [_FakeResponse(body=GEMINI_OK)])
+    client = _use_client(monkeypatch, [_FakeResponse(body=GROQ_OK)])
 
     assert await _mentor() == "AI_MENTOR_DISABLED"
     assert client.calls == []
@@ -175,7 +175,7 @@ async def test_network_error_returns_api_error(monkeypatch, quota):
         return None
 
     monkeypatch.setattr(mentorship.asyncio, "sleep", _no_sleep)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     _use_client(monkeypatch, [httpx.ConnectError("connection refused")])
 
     assert await _mentor() == "AI_MENTOR_API_ERROR"

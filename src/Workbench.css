@@ -1,0 +1,228 @@
+.workbench-shell {
+  --workspace-bg: #0b1118;
+  --workspace-surface: #111a24;
+  --workspace-raised: #172331;
+  --workspace-border: #263545;
+  --workspace-text: #e6edf3;
+  --workspace-muted: #9aabbd;
+  --workspace-accent: #64a8ff;
+  --workspace-radius: 12px;
+  height: 100dvh;
+  min-height: 480px;
+  background:
+    radial-gradient(ellipse at 20% -25%, rgba(35, 74, 117, 0.28), transparent 55%),
+    var(--workspace-bg);
+  color: var(--workspace-text);
+}
+
+html.light-mode .workbench-shell {
+  --workspace-bg: #edf2f7;
+  --workspace-surface: #f8fafc;
+  --workspace-raised: #ffffff;
+  --workspace-border: #cbd5e1;
+  --workspace-text: #172333;
+  --workspace-muted: #536579;
+  --workspace-accent: #145fc2;
+  background:
+    radial-gradient(ellipse at 20% -25%, rgba(71, 130, 195, 0.13), transparent 55%),
+    var(--workspace-bg);
+}
+
+.workbench-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 12px 14px 14px;
+  gap: 10px;
+  background: transparent;
+}
+
+.workspace-grid {
+  display: grid;
+  grid-template-columns:
+    minmax(0, calc(var(--editor-width, 62%) - 5px))
+    10px
+    minmax(320px, calc(100% - var(--editor-width, 62%) - 5px));
+  flex: 1 1 auto;
+  gap: 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.editor-region,
+.workspace-inspector {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--workspace-border);
+  border-radius: var(--workspace-radius);
+  background: var(--workspace-surface);
+  box-shadow: 0 10px 30px rgba(1, 8, 16, 0.16);
+}
+
+.editor-region {
+  display: flex;
+}
+
+.editor-region .editor-pane {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+}
+
+.workspace-inspector {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.workspace-inspector > .output-pane,
+.workspace-inspector > .mentor-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--workspace-border);
+  border-radius: var(--workspace-radius);
+  background: var(--workspace-surface);
+  box-shadow: 0 10px 30px rgba(1, 8, 16, 0.14);
+}
+
+.workbench-shell .pane-header {
+  min-height: 48px;
+  background: var(--workspace-raised);
+  color: var(--workspace-muted);
+  letter-spacing: 0.045em;
+}
+
+.workbench-shell .pane-content {
+  color: var(--workspace-text);
+}
+
+.workspace-divider {
+  position: relative;
+  z-index: 2;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.workspace-divider::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  border-radius: 4px;
+  background: transparent;
+  content: "";
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+.workspace-divider:hover::after,
+.workspace-divider:focus-visible::after {
+  background: var(--workspace-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--workspace-accent) 18%, transparent);
+}
+
+.mobile-workspace-tabs {
+  display: none;
+}
+
+.workbench-shell .placeholder-text {
+  color: var(--workspace-muted);
+}
+
+@media (max-width: 1024px) {
+  .workbench-shell {
+    min-height: 560px;
+  }
+
+  .workbench-main {
+    padding: 8px;
+  }
+
+  .mobile-workspace-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--workspace-border);
+    border-radius: 12px;
+    background: var(--workspace-surface);
+  }
+
+  .mobile-workspace-tabs button {
+    min-height: 40px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--workspace-muted);
+    font: 600 0.875rem/1.2 var(--font-sans);
+    cursor: pointer;
+  }
+
+  .mobile-workspace-tabs button[aria-selected="true"] {
+    background: var(--workspace-raised);
+    color: var(--workspace-text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  }
+
+  .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .workspace-divider {
+    display: none;
+  }
+
+  .workspace-view-editor .workspace-inspector,
+  .workspace-view-output .editor-region,
+  .workspace-view-mentor .editor-region {
+    display: none;
+  }
+
+  .workspace-view-output .workspace-inspector,
+  .workspace-view-mentor .workspace-inspector {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .workbench-shell {
+    min-height: 540px;
+  }
+
+  .workbench-main {
+    gap: 7px;
+    padding: 6px;
+  }
+
+  .editor-region,
+  .workspace-inspector > .output-pane,
+  .workspace-inspector > .mentor-pane {
+    border-radius: 9px;
+  }
+
+  .mobile-workspace-tabs button {
+    min-height: 42px;
+    font-size: 0.8rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-divider::after {
+    transition: none;
+  }
+}

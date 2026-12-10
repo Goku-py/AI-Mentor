@@ -67,14 +67,33 @@ export interface UseCodeReturn {
   handleFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
+const draftStorageKey = (language: string) => `aiMentorDraftCode:${language}`;
+const EMPTY_DRAFT_SENTINEL = "\u0000AI_MENTOR_EMPTY_DRAFT";
+
+function readLanguageDraft(language: string): string | null {
+  const saved = readStorage(draftStorageKey(language));
+  if (saved === EMPTY_DRAFT_SENTINEL) return "";
+  // Empty values written by the earlier language-switch behavior were not
+  // intentional per-language drafts; let those users see the starter sample.
+  return saved ? saved : null;
+}
+
+function writeLanguageDraft(language: string, code: string): void {
+  writeStorage(draftStorageKey(language), code || EMPTY_DRAFT_SENTINEL);
+}
+
 function loadDraft(): { code: string; language: string } {
   const storedLanguage = readStorage("aiMentorDraftLanguage");
   const language = SUPPORTED_LANGUAGES.some((l) => l.id === storedLanguage)
     ? (storedLanguage as string)
     : "python";
+  const legacyDraft = readStorage("aiMentorDraftCode");
   return {
     language,
-    code: readStorage("aiMentorDraftCode") ?? DEFAULT_CODE[language] ?? DEFAULT_CODE.python,
+    code: readLanguageDraft(language)
+      ?? (storedLanguage === language && legacyDraft ? legacyDraft : null)
+      ?? DEFAULT_CODE[language]
+      ?? DEFAULT_CODE.python,
   };
 }
 
@@ -105,6 +124,7 @@ export function useCode(): UseCodeReturn {
     const timer = setTimeout(() => {
       writeStorage("aiMentorDraftCode", code);
       writeStorage("aiMentorDraftLanguage", language);
+      writeLanguageDraft(language, code);
     }, 250);
     return () => clearTimeout(timer);
   }, [code, language]);
@@ -237,12 +257,21 @@ export function useCode(): UseCodeReturn {
     setErrorLine(null);
   }, []);
 
-  const handleLanguageChange = useCallback((newLang: string, _keepCurrentCode = false) => {
+  const handleLanguageChange = useCallback((newLang: string, keepCurrentCode = false) => {
+    if (!SUPPORTED_LANGUAGES.some((item) => item.id === newLang)) return;
+    if (newLang === language) return;
+
+    // Keep each language's work separate. If it has no saved draft yet, show
+    // its starter sample instead of carrying code written in another language.
+    writeLanguageDraft(language, code);
+    const nextCode = keepCurrentCode
+      ? code
+      : readLanguageDraft(newLang) ?? DEFAULT_CODE[newLang] ?? "";
+    if (keepCurrentCode) writeLanguageDraft(newLang, nextCode);
     resetAnalysis();
-    // Preserve the user's code. Starter samples appear only on first load;
-    // silently replacing a document was a data-loss bug.
     setLanguage(newLang);
-  }, [resetAnalysis]);
+    setCode(nextCode);
+  }, [code, language, resetAnalysis]);
 
   const cycleLanguage = useCallback(() => {
     const langs = SUPPORTED_LANGUAGES.map((l) => l.id);

@@ -248,7 +248,7 @@ visible to the daemon.
 Run these once after the first deploy and after every runner image change:
 
 - [ ] Render env has `SECRET_KEY`, `JWT_SECRET_KEY`, `WTF_CSRF_SECRET_KEY`,
-      the Neon `DATABASE_URL`, `ALLOWED_ORIGINS`, `GEMINI_API_KEY`, `REDIS_URL`,
+      the Neon `DATABASE_URL`, `ALLOWED_ORIGINS`, `GROQ_API_KEY`, `REDIS_URL`,
       `EXECUTION_RUNNER_URL`, and the matching
       `EXECUTION_RUNNER_SECRET`.
 - [ ] `vercel.json` proxies `/api/*` to the correct Render URL, and

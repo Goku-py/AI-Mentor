@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { TerminalIcon } from "../Icons";
 import type { Issue, MismatchInfo } from "../../types";
 import { SUPPORTED_LANGUAGES } from "../../types";
+import "./Results.css";
 
-const issueKey = (i: Issue) => `${i.code ?? ""}:${i.line ?? ""}:${i.message}`;
+const issueKey = (issue: Issue) => `${issue.code ?? ""}:${issue.line ?? ""}:${issue.message}`;
 
 interface OutputPaneProps {
   output: string;
@@ -13,6 +14,45 @@ interface OutputPaneProps {
   language: string;
   onLanguageChange: (lang: string, keepCurrentCode?: boolean) => void;
   onClearMismatch: () => void;
+  mobileActive?: boolean;
+  onJumpToLine?: (line: number) => void;
+  errorLine?: number | null;
+}
+
+function IssueCard({ issue, onJumpToLine }: { issue: Issue; onJumpToLine?: (line: number) => void }) {
+  const severity = issue.severity === "error" ? "error" : issue.severity === "warning" ? "warning" : "info";
+  const label = severity === "error" ? "Error" : severity === "warning" ? "Warning" : "Note";
+
+  return (
+    <article className={`diagnostic-card diagnostic-card--${severity}`}>
+      <div className="diagnostic-card__rail" aria-hidden="true" />
+      <div className="diagnostic-card__body">
+        <div className="diagnostic-card__meta">
+          <span className={`diagnostic-severity diagnostic-severity--${severity}`}>
+            <span className="diagnostic-severity__dot" aria-hidden="true" />
+            {label}
+          </span>
+          {issue.code && <span className="diagnostic-code">{issue.code}</span>}
+          {issue.line != null && (
+            onJumpToLine ? (
+              <button
+                type="button"
+                className="issue-line-jump"
+                onClick={() => onJumpToLine(issue.line!)}
+                aria-label={`Jump to line ${issue.line}`}
+                title={`Show line ${issue.line} in the editor`}
+              >
+                Line {issue.line}
+              </button>
+            ) : (
+              <span className="issue-line-label">Line {issue.line}</span>
+            )
+          )}
+        </div>
+        <p className="diagnostic-card__message">{issue.message}</p>
+      </div>
+    </article>
+  );
 }
 
 export default function OutputPane({
@@ -23,55 +63,70 @@ export default function OutputPane({
   language,
   onLanguageChange,
   onClearMismatch,
+  mobileActive = true,
+  onJumpToLine,
+  errorLine,
 }: OutputPaneProps) {
-  // One pass instead of four, and keys derived from content so React reuses
-  // rows correctly when the list shifts.
-  const { errors, warnings } = useMemo(() => {
-    const e: Issue[] = [];
-    const w: Issue[] = [];
-    for (const issue of issues) (issue.severity === "error" ? e : w).push(issue);
-    return { errors: e, warnings: w };
-  }, [issues]);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const sortedIssues = useMemo(
+    () => [...issues].sort((a, b) => {
+      const rank = { error: 0, warning: 1, info: 2 };
+      return rank[a.severity] - rank[b.severity] || (a.line ?? 0) - (b.line ?? 0);
+    }),
+    [issues],
+  );
+  const errorCount = issues.filter((issue) => issue.severity === "error").length;
+  const warningCount = issues.filter((issue) => issue.severity === "warning").length;
+
+  const copyOutput = async () => {
+    try {
+      await navigator.clipboard.writeText(output);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+    window.setTimeout(() => setCopyState("idle"), 1800);
+  };
 
   return (
-    <section className="output-pane" aria-label="Standard output and code issues">
-      <h2 className="pane-header">
-        <TerminalIcon aria-hidden="true" /> Standard Output &amp; Code Issues
-      </h2>
-      <div className="pane-content" role="status" aria-live="polite" aria-atomic="true">
+    <section
+      id="workspace-output-panel"
+      role="tabpanel"
+      tabIndex={0}
+      className={`output-pane result-pane${mobileActive ? "" : " mobile-inactive"}`}
+      aria-labelledby="workspace-output-tab output-pane-title"
+    >
+      <header className="result-pane__header">
+        <div className="result-pane__title-group">
+          <span className="result-pane__icon result-pane__icon--output" aria-hidden="true"><TerminalIcon /></span>
+          <div>
+            <h2 id="output-pane-title" className="result-pane__title">Run results</h2>
+            <p className="result-pane__subtitle">Output and diagnostics</p>
+          </div>
+        </div>
+        <div className="result-pane__header-meta" aria-label="Issue summary">
+          {errorCount > 0 && <span className="result-count result-count--error">{errorCount} {errorCount === 1 ? "error" : "errors"}</span>}
+          {warningCount > 0 && <span className="result-count result-count--warning">{warningCount} {warningCount === 1 ? "warning" : "warnings"}</span>}
+          {errorCount === 0 && warningCount === 0 && issues.length === 0 && (
+            <span className="result-count result-count--quiet">Ready</span>
+          )}
+        </div>
+      </header>
+
+      <div className="result-pane__content" aria-live="polite" aria-relevant="additions text">
         {mismatchInfo && (
-          <div
-            style={{
-              marginBottom: "1rem",
-              padding: "0.75rem",
-              border: "1px solid #facc15",
-              backgroundColor: "#fef9c3",
-              color: "#713f12",
-              borderRadius: "8px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "0.75rem",
-            }}
-          >
-            <span>
-              ⚠️ Language Mismatch: You selected {mismatchInfo.selected} but your code looks like {mismatchInfo.detected}.
-            </span>
-            {mismatchInfo.detected !== language && SUPPORTED_LANGUAGES.some((l) => l.id === mismatchInfo.detected) && (
+          <div className="language-mismatch" role="status">
+            <div className="language-mismatch__copy">
+              <strong>Language mismatch</strong>
+              <span>Your code looks like {mismatchInfo.detected}, but {language} is selected.</span>
+            </div>
+            {mismatchInfo.detected !== language && SUPPORTED_LANGUAGES.some((item) => item.id === mismatchInfo.detected) && (
               <button
+                type="button"
+                className="result-action result-action--accent"
                 onClick={() => {
                   onLanguageChange(mismatchInfo.detected, true);
                   onClearMismatch();
-                }}
-                style={{
-                  border: "1px solid #ca8a04",
-                  backgroundColor: "#fef08a",
-                  color: "#713f12",
-                  borderRadius: "6px",
-                  padding: "0.35rem 0.65rem",
-                  cursor: "pointer",
-                  fontWeight: 600,
-                  whiteSpace: "nowrap",
                 }}
               >
                 Switch to {mismatchInfo.detected}
@@ -80,57 +135,84 @@ export default function OutputPane({
           </div>
         )}
 
-        {!output && !errorMsg && issues.length === 0 && (
-          <div className="placeholder-text" role="note">Outputs and issues will appear here when you run code.</div>
-        )}
-
-        {errors.length > 0 && (
-          <div
-            style={{
-              marginBottom: (output || errorMsg) ? "1rem" : 0,
-              borderBottom: (output || errorMsg) ? "1px solid var(--border-color)" : "none",
-              paddingBottom: (output || errorMsg) ? "0.5rem" : 0,
-            }}
-          >
-            <div style={{ fontWeight: 600, marginBottom: "0.5rem", color: "var(--error)" }}>Errors:</div>
-            {errors.map((i: Issue) => (
-              <div key={issueKey(i)} style={{ color: "var(--error)", fontSize: "0.9em", marginBottom: "0.2rem" }}>
-                {i.line != null ? `[Line ${i.line}] ` : ""}{i.message}
-              </div>
-            ))}
+        {!output && !errorMsg && issues.length === 0 && !mismatchInfo && (
+          <div className="result-empty-state">
+            <span className="result-empty-state__glyph" aria-hidden="true"><TerminalIcon /></span>
+            <strong>Your results will appear here</strong>
+            <span>Run your code to see its output and any issues.</span>
           </div>
         )}
 
-        {warnings.length > 0 && (
-          <div
-            style={{
-              marginBottom: (output || errorMsg) ? "1rem" : 0,
-              borderBottom: (output || errorMsg) ? "1px solid var(--border-color)" : "none",
-              paddingBottom: (output || errorMsg) ? "0.5rem" : 0,
-            }}
-          >
-            <div style={{ fontWeight: 600, marginBottom: "0.5rem", color: "var(--text-secondary)" }}>Warnings & Suggestions:</div>
-            {warnings.map((i: Issue) => (
-              <div key={issueKey(i)} style={{ color: "var(--warning)", fontSize: "0.9em", marginBottom: "0.2rem" }}>
-                {i.line != null ? `[Line ${i.line}] ` : ""}{i.message}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {output && (
-          <div style={{ marginBottom: errorMsg ? "1rem" : 0 }}>{output}</div>
+        {issues.length > 0 && (
+          <section className="diagnostics-section" aria-label="Code diagnostics">
+            <div className="result-section-heading">
+              <h3>Diagnostics</h3>
+              <span>{issues.length}</span>
+            </div>
+            <div className="diagnostic-list">
+              {sortedIssues.map((issue) => (
+                <IssueCard key={issueKey(issue)} issue={issue} onJumpToLine={onJumpToLine} />
+              ))}
+            </div>
+          </section>
         )}
 
         {errorMsg && (
-          <div className="error-banner" role="alert">
-            <div style={{ fontWeight: 600, marginBottom: "0.5rem" }}>
-              Compiler Error / Exception:
+          <section className="execution-error-card" aria-label="Execution error">
+            <div className="execution-error-card__heading">
+              <span className="diagnostic-severity diagnostic-severity--error">
+                <span className="diagnostic-severity__dot" aria-hidden="true" />
+                Execution error
+              </span>
+              <div className="execution-error-card__actions">
+                {errorLine != null && onJumpToLine && (
+                  <button
+                    type="button"
+                    className="issue-line-jump"
+                    onClick={() => onJumpToLine(errorLine)}
+                    aria-label={`Jump to line ${errorLine}`}
+                  >
+                    Line {errorLine}
+                  </button>
+                )}
+                <span className="execution-error-card__hint">Check the highlighted line</span>
+              </div>
             </div>
-            {errorMsg}
-          </div>
+            <pre className="execution-error-card__message"><code>{errorMsg}</code></pre>
+          </section>
+        )}
+
+        {output && (
+          <section className="stdout-section" aria-label="Program output">
+            <div className="result-section-heading stdout-section__heading">
+              <h3>Standard output</h3>
+              <button
+                type="button"
+                className="result-action result-action--copy"
+                onClick={copyOutput}
+                aria-label={copyState === "copied" ? "Output copied" : "Copy output"}
+                title="Copy output"
+              >
+                <CopyGlyph />
+                {copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : "Copy"}
+              </button>
+            </div>
+            <pre className="stdout-console"><code>{output}</code></pre>
+            <span className="sr-only" role="status" aria-live="polite">
+              {copyState === "copied" ? "Output copied to clipboard." : copyState === "failed" ? "Could not copy output." : ""}
+            </span>
+          </section>
         )}
       </div>
     </section>
+  );
+}
+
+function CopyGlyph() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+    </svg>
   );
 }

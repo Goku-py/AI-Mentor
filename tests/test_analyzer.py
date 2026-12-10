@@ -680,7 +680,7 @@ class TestAiMentorCache:
         """End-to-end: a repeat of the same code+language+context makes no second API call."""
         mentorship = analyzer.mentorship
         monkeypatch.setattr(mentorship, "_check_ai_quota", lambda: False)
-        monkeypatch.setattr(mentorship, "_get_valid_gemini_api_key", lambda: "test-key")
+        monkeypatch.setattr(mentorship, "_get_valid_groq_api_key", lambda: "test-key")
         monkeypatch.setattr(mentorship, "_increment_ai_quota", lambda: None)
 
         calls: list[int] = []
@@ -689,7 +689,7 @@ class TestAiMentorCache:
             def __init__(self):
                 self.status_code = 200
                 self.text = json.dumps(
-                    {"candidates": [{"content": {"parts": [{"text": f"hint-{len(calls)}"}]}}]},
+                    {"choices": [{"message": {"content": f"hint-{len(calls)}"}}]},
                 )
 
         class _FakeClient:

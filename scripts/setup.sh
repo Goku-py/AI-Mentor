@@ -66,8 +66,8 @@ else
     if [ -f '.env.example' ]; then
         cp .env.example .env
         echo -e "  \033[32m✓\033[0m Created .env from .env.example"
-        echo -e "  \033[33m⚠ IMPORTANT: Edit .env and add your GEMINI_API_KEY\033[0m"
-        echo -e "     Get key from: https://makersuite.google.com/app/apikey"
+        echo -e "  \033[33m⚠ IMPORTANT: Edit .env and add your GROQ_API_KEY\033[0m"
+        echo -e "     Get key from: https://console.groq.com/keys"
     else
         echo -e "  \033[31m✗\033[0m .env.example not found!"
         exit 1
@@ -189,8 +189,8 @@ cat << 'EOF'
 
 Next steps:
 
-  1. Edit .env file and add your GEMINI_API_KEY
-     Get key from: https://makersuite.google.com/app/apikey
+  1. Edit .env file and add your GROQ_API_KEY
+     Get key from: https://console.groq.com/keys
 
   2. Start the Flask backend (in this terminal):
      .venv/bin/python -m flask db upgrade

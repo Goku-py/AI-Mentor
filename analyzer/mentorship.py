@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import time
-import urllib.parse
 from collections import OrderedDict
 from typing import Any
 
@@ -16,60 +15,48 @@ from analyzer.metrics import SECURITY_METRICS, _add_metric
 
 _logger = logging.getLogger(__name__)
 
-GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
-_GEMINI_RETIRED_MODELS = {"gemini-2.5-flash"}
+GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
 
 
-def gemini_model_name() -> str:
-    """Return the configured model, replacing retired defaults."""
-    model = (os.environ.get("GEMINI_MODEL") or "").strip()
-    if model.lower() in {"", "default"} or model in _GEMINI_RETIRED_MODELS:
-        return GEMINI_DEFAULT_MODEL
-    return model
+def groq_model_name() -> str:
+    """Return the configured Groq model or its documented quickstart model."""
+    model = (os.environ.get("GROQ_MODEL") or "").strip()
+    return GROQ_DEFAULT_MODEL if model.lower() in {"", "default"} else model
 
 
-def _get_valid_gemini_api_key() -> str | None:
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+def _get_valid_groq_api_key() -> str | None:
+    api_key = (os.environ.get("GROQ_API_KEY") or "").strip()
     if api_key.startswith('"') and api_key.endswith('"'):
         api_key = api_key[1:-1].strip()
-    if not api_key or api_key == "YOUR_API_KEY_HERE":
+    if not api_key or api_key in {"YOUR_API_KEY_HERE", "your_key_here"}:
         return None
     return api_key
 
-def _extract_gemini_text(response_json: dict[str, Any]) -> str | None:
-    candidates = response_json.get("candidates")
-    if not isinstance(candidates, list):
+def _extract_groq_text(response_json: dict[str, Any]) -> str | None:
+    choices = response_json.get("choices")
+    if not isinstance(choices, list):
         return None
-    for candidate in candidates:
-        if not isinstance(candidate, dict):
+    for choice in choices:
+        if not isinstance(choice, dict):
             continue
-        content = candidate.get("content")
-        if not isinstance(content, dict):
+        message = choice.get("message")
+        if not isinstance(message, dict):
             continue
-        parts = content.get("parts")
-        if not isinstance(parts, list):
-            continue
-        for part in parts:
-            if (
-                isinstance(part, dict)
-                and isinstance(part.get("text"), str)
-                and part["text"].strip()
-            ):
-                return part["text"].strip()
+        content = message.get("content")
+        if isinstance(content, str) and content.strip():
+            return content.strip()
     return None
 
-def _map_gemini_http_error(status_code: int, body_text: str, error_message: str) -> str:
+def _map_groq_http_error(status_code: int, body_text: str, error_message: str) -> str:
     haystack = f"{error_message}\n{body_text}".lower()
-    if status_code == 403 and (
-        "api has not been used" in haystack
-        or "service disabled" in haystack
-        or "is disabled" in haystack
-    ):
-        return "AI_MENTOR_API_DISABLED"
-    if status_code in {400, 401} and (
-        "api key not valid" in haystack
-        or "invalid api key" in haystack
-        or "api key expired" in haystack
+    if status_code in {400, 401, 403} and any(
+        text in haystack
+        for text in (
+            "invalid api key",
+            "invalid authentication",
+            "incorrect api key",
+            "unauthorized",
+        )
     ):
         return "AI_MENTOR_INVALID_KEY"
     if status_code == 429 or "quota" in haystack or "rate limit" in haystack:
@@ -227,15 +214,13 @@ def _ai_cache_key(code: str, language: str, error_context: str) -> str:
     return hashlib.sha256(key_str.encode("utf-8")).hexdigest()
 
 
-async def _get_gemini_mentorship(prompt: str, cache_key: str, api_key: str) -> str:
-    """Ask Gemini for a hint; returns text or a stable error code."""
-    gemini_model = gemini_model_name()
-    endpoint = (
-        "https://generativelanguage.googleapis.com/v1beta/"
-        f"models/{urllib.parse.quote_plus(gemini_model)}:generateContent"
-    )
+async def _get_groq_mentorship(prompt: str, cache_key: str, api_key: str) -> str:
+    """Ask Groq for a hint; returns text or a stable error code."""
+    endpoint = "https://api.groq.com/openai/v1/chat/completions"
     payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
+        "model": groq_model_name(),
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.2,
     }
     _max_retries = 3
     deadline = asyncio.get_running_loop().time() + 30
@@ -247,7 +232,12 @@ async def _get_gemini_mentorship(prompt: str, cache_key: str, api_key: str) -> s
                 break
             try:
                 response = await client.post(
-                    endpoint, json=payload, headers={"X-Goog-Api-Key": api_key},
+                    endpoint,
+                    json=payload,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
                 )
                 status_code = response.status_code
                 raw_body = response.text
@@ -255,12 +245,12 @@ async def _get_gemini_mentorship(prompt: str, cache_key: str, api_key: str) -> s
                     backoff = 2**_attempt
                     if asyncio.get_running_loop().time() + backoff > deadline:
                         _logger.warning(
-                            "Gemini rate limited (429); no retry budget left. "
+                            "Groq rate limited (429); no retry budget left. "
                             "aborting retries.",
                         )
                         break
                     _logger.warning(
-                        "Gemini rate limited (429). Retrying in %ds...", backoff,
+                        "Groq rate limited (429). Retrying in %ds...", backoff,
                     )
                     await asyncio.sleep(backoff)
                     continue
@@ -271,30 +261,30 @@ async def _get_gemini_mentorship(prompt: str, cache_key: str, api_key: str) -> s
                     _attempt >= _max_retries - 1
                     or asyncio.get_running_loop().time() + backoff > deadline
                 ):
-                    _logger.exception("Gemini network error")
+                    _logger.exception("Groq network error")
                     return "AI_MENTOR_API_ERROR"
-                _logger.warning("Gemini network error. Retrying in %ds...", backoff)
+                _logger.warning("Groq network error. Retrying in %ds...", backoff)
                 await asyncio.sleep(backoff)
     if status_code < 200 or status_code >= 300:
-        _logger.error("Gemini unexpected status: %s", status_code)
-        return _map_gemini_http_error(status_code, raw_body, "")
+        _logger.error("Groq unexpected status: %s", status_code)
+        return _map_groq_http_error(status_code, raw_body, "")
     try:
         parsed = json.loads(raw_body)
     except json.JSONDecodeError:
         preview = raw_body[:180].replace("\n", " ")
-        _logger.exception("Gemini JSON decode failed. body_preview=%s", preview)
+        _logger.exception("Groq JSON decode failed. body_preview=%s", preview)
         return "AI_MENTOR_BAD_RESPONSE"
-    feedback_text = _extract_gemini_text(parsed)
+    feedback_text = _extract_groq_text(parsed)
     try:
-        usage = parsed.get("usageMetadata", {})
+        usage = parsed.get("usage", {})
         if usage:
-            total_tokens = int(usage.get("totalTokenCount", 0))
+            total_tokens = int(usage.get("total_tokens", 0))
             _add_metric("ai_mentor_tokens_used", total_tokens)
             _logger.info(
-                "gemini_api_usage",
+                "groq_api_usage",
                 extra={
-                    "prompt_tokens": usage.get("promptTokenCount", 0),
-                    "candidates_tokens": usage.get("candidatesTokenCount", 0),
+                    "prompt_tokens": usage.get("prompt_tokens", 0),
+                    "completion_tokens": usage.get("completion_tokens", 0),
                     "total_tokens": total_tokens,
                 },
             )
@@ -312,11 +302,11 @@ async def _get_ai_mentorship(
     execution: dict,
     issues: list[dict],
 ) -> str:
-    # Gemini is the sole AI provider.
+    # Groq is the sole AI provider.
     if _check_ai_quota():
         return "AI_MENTOR_QUOTA_EXCEEDED"
-    gemini_key = _get_valid_gemini_api_key()
-    if not gemini_key:
+    groq_key = _get_valid_groq_api_key()
+    if not groq_key:
         return "AI_MENTOR_DISABLED"
     try:
         error_context, all_errors = _build_error_context(execution, issues)
@@ -328,7 +318,7 @@ async def _get_ai_mentorship(
                 return res
             prompt = _build_mentor_prompt(code, language, error_context)
             _increment_ai_quota()
-            return await _get_gemini_mentorship(prompt, cache_key, gemini_key)
+            return await _get_groq_mentorship(prompt, cache_key, groq_key)
     except Exception as exc:
         _logger.exception("Unexpected AI mentor error type=%s", type(exc).__name__)
         return "AI_MENTOR_API_ERROR"

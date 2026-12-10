@@ -57,17 +57,17 @@ Add-Check ".env" (Test-Path ".env") "copy .env.example .env"
 $keyOk = $false
 $keyDetail = ".env missing"
 if (Test-Path ".env") {
-    $line = Get-Content ".env" | Where-Object { $_ -match "^\s*GEMINI_API_KEY\s*=" } | Select-Object -First 1
+    $line = Get-Content ".env" | Where-Object { $_ -match "^\s*GROQ_API_KEY\s*=" } | Select-Object -First 1
     if ($line) {
-        $value = ($line -replace "^\s*GEMINI_API_KEY\s*=", "").Trim().Trim('"')
-        $placeholders = @("YOUR_API_KEY_HERE", "YOUR_NEW_API_KEY_HERE", "your_google_ai_studio_api_key_here", "your_key_here", "")
+        $value = ($line -replace "^\s*GROQ_API_KEY\s*=", "").Trim().Trim('"')
+        $placeholders = @("YOUR_API_KEY_HERE", "your_key_here", "")
         $keyOk = $value -and ($placeholders -notcontains $value)
         $keyDetail = if ($keyOk) { "set (value not printed)" } else { "placeholder/empty; replace in .env" }
     } else {
-        $keyDetail = "GEMINI_API_KEY line missing"
+        $keyDetail = "GROQ_API_KEY line missing"
     }
 }
-Add-Check "GEMINI_API_KEY" $keyOk $keyDetail $false
+Add-Check "GROQ_API_KEY" $keyOk $keyDetail $false
 
 $playwrightOk = $false
 $pwRoot = Join-Path $env:LOCALAPPDATA "ms-playwright"

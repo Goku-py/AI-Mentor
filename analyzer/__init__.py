@@ -125,17 +125,17 @@ from analyzer.mentorship import (
     _check_ai_quota as _check_ai_quota,
 )
 from analyzer.mentorship import (
-    _extract_gemini_text as _extract_gemini_text,
+    _extract_groq_text as _extract_groq_text,
 )
 from analyzer.mentorship import (
     _get_ai_mentorship as _get_ai_mentorship,
 )
 from analyzer.mentorship import (
-    _get_valid_gemini_api_key as _get_valid_gemini_api_key,
+    _get_valid_groq_api_key as _get_valid_groq_api_key,
 )
 from analyzer.mentorship import (
     _increment_ai_quota as _increment_ai_quota,
 )
 from analyzer.mentorship import (
-    _map_gemini_http_error as _map_gemini_http_error,
+    _map_groq_http_error as _map_groq_http_error,
 )

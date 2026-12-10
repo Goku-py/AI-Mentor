@@ -24,7 +24,11 @@ _BOT_UA_RE = re.compile(
     r"libwww|zgrab|masscan|nuclei|sqlmap|nmap|nikto|bot|crawler|spider)",
     re.IGNORECASE,
 )
-_PROTECTED_PATHS = {"/api/v1/analyze", "/api/v1/debug/gemini-status"}
+_PROTECTED_PATHS = {
+    "/api/v1/analyze",
+    "/api/v1/debug/groq-status",
+    "/api/v1/debug/gemini-status",
+}
 
 # ---------------------------------------------------------------------------
 # Abuse pattern matching
