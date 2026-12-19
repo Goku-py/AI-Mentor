@@ -4,11 +4,15 @@ Integration tests for the Flask backend API.
 Run with: python -m pytest tests/test_api.py -v
 """
 
+import contextlib
 import json
 
 import pytest
 
+from app_pkg import create_app
 from app_pkg.blueprints.api import routes as api_routes
+from app_pkg.config import TestingConfig
+from app_pkg.extensions import limiter
 
 # client and auth_headers fixtures are provided by tests/conftest.py
 
@@ -35,6 +39,27 @@ class TestHealthEndpoint:
         assert "sandbox" in data
         assert "ok" in data["sandbox"]
         assert "metrics" not in data  # metrics are only available via /metrics
+
+    def test_health_endpoint_is_exempt_from_rate_limits(self):
+        """Health must never 429: it is Render's healthCheckPath and the
+        keepalive target, and a throttled ping can let the free service
+        spin down (the opposite of what the keepalive is for)."""
+
+        class _RateLimitedConfig(TestingConfig):
+            RATELIMIT_ENABLED = True
+            RATELIMIT_DEFAULT = "3 per minute"
+
+        app = create_app(_RateLimitedConfig)
+        with app.app_context():
+            with contextlib.suppress(Exception):
+                limiter.reset()
+            with app.test_client() as c:
+                # Control: a normal route does hit the default limit...
+                control = [c.get("/api/v1/tools").status_code for _ in range(4)]
+                assert 429 in control
+                # ...but /health is exempt and never does.
+                health = [c.get("/api/v1/health").status_code for _ in range(6)]
+                assert health == [200] * 6
 
 
 class TestToolsEndpoint:

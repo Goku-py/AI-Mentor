@@ -117,7 +117,11 @@ def _key_fingerprint(name: str) -> str | None:
 # Routes
 # ---------------------------------------------------------------------------
 @api_bp.route("/health")
+@limiter.exempt
 def health():
+    # Exempt from all rate limits: this is Render's healthCheckPath and the
+    # keepalive target. A 429 here makes the free service look unhealthy and
+    # can let it spin down, which is exactly what the keepalive prevents.
     # DB connectivity check
     db_ok = False
     db_latency_ms = None

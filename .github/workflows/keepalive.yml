@@ -1,10 +1,11 @@
 name: Keepalive
 
-# Render free services spin down after inactivity. GitHub's scheduler can run a
-# few minutes late, so 15 minutes is the requested cadence.
+# Render free services spin down after 15 minutes without inbound traffic.
+# GitHub's scheduler can run several minutes late, so ping every 10 minutes to
+# stay safely under Render's 15-minute idle threshold.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions: {}
