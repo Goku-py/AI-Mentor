@@ -170,6 +170,25 @@ The deployed split is **Vercel (frontend) + Render (API) + a runner VM**.
 5. On the API host, run `flask runner-check` to execute one snippet in each of
    the four languages through the runner before declaring the deployment healthy.
 
+### Keeping Render awake
+
+Render's free web service spins down after 15 minutes without inbound traffic.
+Two independent keepalive mechanisms ping `/api/v1/health` (which is exempt from
+rate limits) well inside that window:
+
+- **GitHub Actions** (`.github/workflows/keepalive.yml`) pings every 5 minutes
+  and can also be run manually from the Actions tab. It pings through the
+  Vercel proxy (`/api/v1/health`) first so shared GitHub runner IPs don't trip
+  Render's free-tier edge rate limit (429), with direct Render as a fallback.
+- **Render cron job** (`ai-mentor-keepalive` in `render.yaml`) runs
+  `scripts/keepalive.py` every 12 minutes. Note that Render bills cron jobs a
+  $1/month minimum; remove that service from `render.yaml` if you only want the
+  free GitHub Actions ping.
+
+Run the ping locally with `python scripts/keepalive.py --url <health-url>`. See
+[docs/DEPLOY.md](docs/DEPLOY.md#9-keeping-the-free-render-service-awake) for
+details.
+
 `Dockerfile` can also serve the built SPA and API from one container; the
 `flask db upgrade && gunicorn` command runs migrations at startup.
 

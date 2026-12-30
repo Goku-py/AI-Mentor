@@ -1,11 +1,12 @@
 name: Keepalive
 
 # Render free services spin down after 15 minutes without inbound traffic.
-# GitHub's scheduler can run several minutes late, so ping every 10 minutes to
-# stay safely under Render's 15-minute idle threshold.
+# GitHub's scheduler can run several minutes late, so ping every 5 minutes
+# (GitHub's minimum interval) to leave a 10-minute safety margin under Render's
+# 15-minute idle threshold.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -18,40 +19,65 @@ jobs:
   ping:
     name: Ping frontend and backend
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Ping Vercel frontend
+      # Backend first: Vercel is static and never sleeps, so a frontend outage
+      # must never be able to skip the ping that keeps Render awake.
+      - name: Ping Render health endpoint
+        run: |
+          # Prefer the Vercel proxy: GitHub-hosted runner IPs are shared, and
+          # Render's free-tier edge rate-limits them (HTTP 429). Vercel's
+          # egress looks like a normal client and still forwards to Render,
+          # resetting Render's idle timer. Fall back to Render direct.
+          #
+          # No -f: on failure print status, headers and body so the log shows
+          # whether a 429 came from Render's edge or the app's Flask-Limiter.
+          public_url=https://ai-mentor-tech.vercel.app/api/v1/health
+          render_url=https://ai-mentor-fi37.onrender.com/api/v1/health
+          saw_rate_limit=0
+          for url in "$public_url" "$render_url"; do
+            for attempt in 1 2 3; do
+              code=$(curl -sS -A "ai-mentor-uptime-bot/1.0" \
+                -o body.txt -D headers.txt -w '%{http_code}' \
+                --max-time 90 "$url" || true)
+              code=${code:-000}
+              echo "$url attempt $attempt: HTTP $code"
+              case "$code" in
+                2??)
+                  echo "backend OK"
+                  exit 0
+                  ;;
+              esac
+              if [ -f headers.txt ]; then
+                echo "--- response headers ---"
+                cat headers.txt
+              fi
+              if [ -f body.txt ]; then
+                echo "--- body (first 500 bytes) ---"
+                head -c 500 body.txt
+                echo
+              fi
+              if [ "$code" = "429" ]; then
+                # A 429 from Render's edge still means an inbound request was
+                # received. Try the next endpoint (if any), but do not keep
+                # retrying the same rate-limited URL.
+                saw_rate_limit=1
+                break
+              fi
+              sleep 15
+            done
+          done
+          if [ "$saw_rate_limit" = "1" ]; then
+            echo "WARNING: backend answered 429; the inbound request still" \
+              "counts toward keeping Render awake, so not failing the run." >&2
+            exit 0
+          fi
+          echo "backend ping failed on all endpoints" >&2
+          exit 1
+
+      - name: Ping Vercel frontend (optional)
+        continue-on-error: true
         run: |
           curl -fsS --max-time 30 --retry 3 --retry-delay 10 --retry-all-errors \
             https://ai-mentor-tech.vercel.app/ > /dev/null
           echo "frontend OK"
-
-      - name: Ping Render health endpoint
-        run: |
-          # Any inbound request resets Render's idle timer, so attempt even
-          # while the service is cold-starting. No -f: on failure we print the
-          # status, headers and body so the log shows whether the 429 came
-          # from Render's edge or from the app's own Flask-Limiter.
-          url=https://ai-mentor-fi37.onrender.com/api/v1/health
-          for attempt in 1 2 3; do
-            code=$(curl -sS -o body.txt -D headers.txt -w '%{http_code}' \
-              --max-time 90 "$url" || true)
-            code=${code:-000}
-            echo "attempt $attempt: HTTP $code"
-            if [ "$code" = "200" ]; then
-              echo "backend OK"
-              exit 0
-            fi
-            if [ -f headers.txt ]; then
-              echo "--- response headers ---"
-              cat headers.txt
-            fi
-            if [ -f body.txt ]; then
-              echo "--- body (first 500 bytes) ---"
-              head -c 500 body.txt
-              echo
-            fi
-            sleep 20
-          done
-          echo "backend ping failed after 3 attempts" >&2
-          exit 1

@@ -243,7 +243,36 @@ sets `PYTHONDONTWRITEBYTECODE=1` and `TMPDIR=/var/tmp`: user code must be
 written somewhere the host Docker daemon can see. A private `/tmp` is not
 visible to the daemon.
 
-## 9. Go-live checklist
+## 9. Keeping the free Render service awake
+
+Render's free web services spin down after **15 minutes without inbound
+traffic**, and a sleeping service takes 2–3 minutes to wake. `render.yaml`
+therefore defines a Render cron job, `ai-mentor-keepalive`, that runs
+`scripts/keepalive.py` every 12 minutes (`*/12 * * * *`) against
+`/api/v1/health`. That endpoint is rate-limit exempt, so the ping can never be
+throttled into a spin-down.
+
+Notes:
+
+- Cron jobs have no free plan: Render charges a **$1/month minimum** per cron
+  job service. Skip the cron job if that is not acceptable.
+- Pinging is inbound traffic even when the service is waking, so a failed
+  attempt still resets the idle timer; the script retries (3 attempts, 90 s
+  timeout each) to give the cold start time to finish.
+- `.github/workflows/keepalive.yml` does the same ping every 5 minutes from
+  GitHub Actions (GitHub's minimum schedule interval) for a 10-minute safety
+  margin under Render's 15-minute idle timeout. It sends the ping through the
+  Vercel proxy (`/api/v1/health`) first because Render's free-tier edge can
+  return 429 for shared GitHub runner IPs; direct Render is the fallback. If
+  every attempt still receives 429, the workflow logs a warning and succeeds,
+  because the inbound request was delivered and still resets the idle timer.
+  Keep it as a fallback or disable it once the Render cron job is confirmed
+  working; both pinging is harmless. GitHub disables scheduled workflows
+  automatically after 60 days without repository activity — re-enable it from
+  the Actions tab if the repo has been dormant. If a source repository is
+  private, GitHub Actions minutes count against the account's monthly quota.
+
+## 10. Go-live checklist
 
 Run these once after the first deploy and after every runner image change:
 
@@ -255,6 +284,8 @@ Run these once after the first deploy and after every runner image change:
       `/api/v1/health` returns 200 through the Vercel origin.
 - [ ] `flask runner-check` passes Python, Java, C and C++.
 - [ ] `/api/v1/health` reports `sandbox.ok: true` and `ai_mentor_enabled: true`.
+- [ ] The `ai-mentor-keepalive` cron job's Runs page shows a successful ping
+      (HTTP 200) within the last 15 minutes.
 - [ ] Open the browser console and confirm no Content-Security-Policy errors.
 - [ ] Theme toggle survives a reload (pre-paint script is not blocked).
 

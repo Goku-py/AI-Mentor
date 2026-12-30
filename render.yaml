@@ -56,3 +56,20 @@ services:
       # app falls back to per-worker memory:// (fragmented state).
       - key: REDIS_URL
         sync: false
+
+  # Keepalive: free web services spin down after 15 minutes without inbound
+  # traffic, so ping the health endpoint every 12 minutes (3 minutes of slack
+  # for Render's scheduler). /api/v1/health is rate-limit exempt, so the ping
+  # can never be throttled into a spin-down. */12 is used instead of */13
+  # because */12 is uniform across the hour boundary.
+  # Note: cron jobs have no free plan; Render bills a $1/month minimum.
+  - type: cron
+    name: ai-mentor-keepalive
+    runtime: python
+    schedule: "*/12 * * * *"
+    plan: 0.5c-512mb
+    buildCommand: "true"
+    startCommand: python scripts/keepalive.py
+    envVars:
+      - key: KEEPALIVE_URL
+        value: https://ai-mentor-fi37.onrender.com/api/v1/health
